@@ -596,7 +596,7 @@ describe('DonorDatabase & Non-Profit Stewardship Logic', () => {
   it('persists thank-you letter logo image and adjustable position settings', () => {
     const initial = db.getOrgSettings();
     expect(initial.thank_you_logo_enabled).toBe(true);
-    expect(initial.thank_you_logo_url).toBe('./images/HLHFH-logo.png');
+    expect(initial.thank_you_logo_url).toBe('./images/donorbuilder-icon.svg');
     expect(initial.thank_you_logo_position).toBe('top-left');
     expect(initial.thank_you_logo_height).toBe(56);
     expect(initial.thank_you_logo_offset_x).toBe(0);
@@ -605,6 +605,7 @@ describe('DonorDatabase & Non-Profit Stewardship Logic', () => {
     expect(initial.thank_you_signature_font).toBe('Great Vibes');
     expect(initial.thank_you_signature_size).toBe(32);
     expect(initial.thank_you_signature_color).toBe('#1e3a8a');
+    expect(initial.table_header_theme).toBe('emerald');
 
     const updated = db.updateOrgSettings({
       thank_you_logo_enabled: false,
@@ -617,7 +618,9 @@ describe('DonorDatabase & Non-Profit Stewardship Logic', () => {
       thank_you_signature_text: 'Jane Doe',
       thank_you_signature_size: 40,
       thank_you_signature_color: '#14532d',
+      table_header_theme: 'navy',
     });
+    expect(updated.table_header_theme).toBe('navy');
     expect(updated.thank_you_logo_enabled).toBe(false);
     expect(updated.thank_you_logo_position).toBe('top-right');
     expect(updated.thank_you_logo_height).toBe(84);
@@ -751,5 +754,228 @@ describe('DonorDatabase & Non-Profit Stewardship Logic', () => {
     expect(summary.donorsImported).toBe(1);
     expect(db.listDonors().map((d) => d.last_name)).toEqual(['Replaced']);
     expect(db.getOrgSettings().org_name).toBe('Replaced Org');
+  });
+
+  it('verifies admin passphrase when stored in combined salt:hash format without admin_passphrase_salt', async () => {
+    const crypto = await import('node:crypto');
+    const { DatabaseSync } = await import('node:sqlite');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const fs = await import('node:fs');
+
+    const tmpDbPath = path.join(os.tmpdir(), `donorbuilder-legacy-hash-${Date.now()}.sqlite`);
+    const rawSqlite = new DatabaseSync(tmpDbPath);
+    rawSqlite.exec('CREATE TABLE admin_security (key TEXT PRIMARY KEY, value TEXT NOT NULL);');
+    const salt = '207d9ec892517bedc7439da4567cfbe2';
+    const hash = crypto.scryptSync('custom-secret', salt, 64).toString('hex');
+    rawSqlite
+      .prepare("INSERT INTO admin_security (key, value) VALUES ('admin_passphrase_hash', ?)")
+      .run(`${salt}:${hash}`);
+    rawSqlite.close();
+
+    const legacyDb = new DonorDatabase(tmpDbPath);
+    try {
+      expect(legacyDb.verifyAdminPassphrase('wrong-secret')).toBe(false);
+      expect(legacyDb.verifyAdminPassphrase('custom-secret')).toBe(true);
+      // Seeded default admin user also inherited the legacy passphrase
+      expect(legacyDb.authenticateUser('admin', 'custom-secret')?.username).toBe('admin');
+      legacyDb.changeAdminPassphrase('custom-secret', 'new-secret');
+      expect(legacyDb.verifyAdminPassphrase('new-secret')).toBe(true);
+    } finally {
+      legacyDb.close();
+      fs.rmSync(tmpDbPath, { force: true });
+      fs.rmSync(`${tmpDbPath}-wal`, { force: true });
+      fs.rmSync(`${tmpDbPath}-shm`, { force: true });
+    }
+  });
+
+  it('supports app user accounts, role-based admin rights, and last-admin protection', () => {
+    const initialUsers = db.listUsers();
+    expect(initialUsers.map((u) => u.username)).toEqual(['admin']);
+    expect(initialUsers[0].role).toBe('admin');
+
+    const adminAuth = db.authenticateUser('admin', 'admin');
+    expect(adminAuth?.username).toBe('admin');
+    expect(db.authenticateUser('admin', 'wrong')).toBeNull();
+
+    // Create a standard user
+    const jane = db.createUser({
+      username: 'Jane.Doe',
+      display_name: 'Jane Doe',
+      password: 'jane-password',
+      role: 'user',
+    });
+    expect(jane.username).toBe('jane.doe');
+    expect(jane.role).toBe('user');
+    expect(db.authenticateUser('jane.doe', 'jane-password')?.role).toBe('user');
+    expect(db.verifyAdminPassphrase('jane-password', 'jane.doe')).toBe(false);
+
+    // Grant admin rights to Jane
+    const promoted = db.updateUser('jane.doe', { role: 'admin' });
+    expect(promoted.role).toBe('admin');
+    expect(db.verifyAdminPassphrase('jane-password', 'jane.doe')).toBe(true);
+
+    // Disable and re-enable Jane
+    db.updateUser('jane.doe', { active: false });
+    expect(db.authenticateUser('jane.doe', 'jane-password')).toBeNull();
+    db.updateUser('jane.doe', { active: true });
+    expect(db.authenticateUser('jane.doe', 'jane-password')?.username).toBe('jane.doe');
+
+    // Delete Jane, then verify last-admin protection on 'admin'
+    db.deleteUser('jane.doe');
+    expect(() => db.updateUser('admin', { role: 'user' })).toThrow(/last active administrator/i);
+    expect(() => db.updateUser('admin', { active: false })).toThrow(/last active administrator/i);
+    expect(() => db.deleteUser('admin')).toThrow(/last active administrator/i);
+  });
+
+  it('excludes In-Kind giving from Financial & Fund Summary and separates it into inKindDonationsInPeriod', () => {
+    const cashFund = db.createFund({
+      name: 'General Operating',
+      code: 'GEN',
+      description: '',
+      goal_amount: 10000,
+      is_restricted: false,
+      is_active: true,
+    });
+    const inKindFund = db.createFund({
+      name: 'In-Kind Donations',
+      code: 'IKD',
+      description: '',
+      goal_amount: 0,
+      is_restricted: false,
+      is_active: true,
+    });
+    const donor = db.createDonor({
+      donor_type: 'Individual',
+      title: '',
+      first_name: 'Sam',
+      last_name: 'Taylor',
+      organization_name: '',
+      envelope_name: '',
+      salutation: '',
+      email: 'sam@example.org',
+      phone: '',
+      alt_phone: '',
+      preferred_contact: 'Email',
+      address_line1: '',
+      address_line2: '',
+      city: '',
+      state: '',
+      postal_code: '',
+      country: 'USA',
+      donor_tier: 'Standard',
+      status: 'Active',
+      opt_in_email: true,
+      opt_in_mail: true,
+      is_anonymous_default: false,
+      employer: '',
+      matching_gift_eligible: false,
+      tags: '',
+      notes: '',
+    });
+
+    db.createDonation({
+      donor_id: donor.id,
+      fund_id: cashFund.id,
+      donation_date: '2026-05-01',
+      amount: 250,
+      tax_deductible_amount: 250,
+      payment_method: 'Check',
+      reference_number: '101',
+      donation_type: 'One-Time',
+      campaign_name: '',
+      is_anonymous: false,
+      goods_services_provided: false,
+      goods_services_description: '',
+      goods_services_value: 0,
+      in_kind_description: '',
+      tribute_type: '',
+      tribute_name: '',
+      thank_you_status: 'Pending',
+      thank_you_sent_date: '',
+      thank_you_method: '',
+      thank_you_sent_by: '',
+      receipt_number: '',
+      notes: '',
+    });
+
+    db.createDonation({
+      donor_id: donor.id,
+      fund_id: inKindFund.id,
+      donation_date: '2026-05-02',
+      amount: 500,
+      tax_deductible_amount: 500,
+      payment_method: 'In-Kind',
+      reference_number: '',
+      donation_type: 'In-Kind',
+      campaign_name: '',
+      is_anonymous: false,
+      goods_services_provided: false,
+      goods_services_description: '',
+      goods_services_value: 0,
+      in_kind_description: 'Office furniture',
+      tribute_type: '',
+      tribute_name: '',
+      thank_you_status: 'Pending',
+      thank_you_sent_date: '',
+      thank_you_method: '',
+      thank_you_sent_by: '',
+      receipt_number: '',
+      notes: '',
+    });
+
+    const bundle = db.getReportsBundle('2026-01-01', '2026-12-31', 2026);
+    expect(bundle.donationsInPeriod.length).toBe(1);
+    expect(bundle.donationsInPeriod[0].amount).toBe(250);
+    expect(bundle.donationsByFund.map((f) => f.fund_name)).toEqual(['General Operating']);
+    expect(bundle.donationsByPaymentMethod.map((m) => m.method)).toEqual(['Check']);
+    expect(bundle.inKindDonationsInPeriod.length).toBe(1);
+    expect(bundle.inKindDonationsInPeriod[0].in_kind_description).toBe('Office furniture');
+  });
+
+  it('persists edits to tax_statement_footer_template in Organization Settings', () => {
+    const initial = db.getOrgSettings();
+    expect(initial.tax_statement_footer_template).toContain(
+      'With sincere thanks for your support in {{year}}'
+    );
+
+    const customFooter =
+      'Thank you for partnering with us in {{year}}!\n\n{{signature}}\n{{signatory_name}}';
+    const updated = db.updateOrgSettings({
+      ...initial,
+      tax_statement_footer_template: customFooter,
+    });
+    expect(updated.tax_statement_footer_template).toBe(customFooter);
+    expect(db.getOrgSettings().tax_statement_footer_template).toBe(customFooter);
+  });
+
+  it('persists signature size, document font sizes, and margin settings in Organization Settings', () => {
+    const initial = db.getOrgSettings();
+    const updated = db.updateOrgSettings({
+      ...initial,
+      thank_you_signature_size: 44,
+      document_header_font_size: 16,
+      thank_you_body_font_size: 11,
+      tax_statement_body_font_size: 12,
+      document_footer_font_size: 10,
+      document_top_margin_in: 1.25,
+      document_bottom_margin_in: 0.5,
+    });
+    expect(updated.thank_you_signature_size).toBe(44);
+    expect(updated.document_header_font_size).toBe(16);
+    expect(updated.thank_you_body_font_size).toBe(11);
+    expect(updated.tax_statement_body_font_size).toBe(12);
+    expect(updated.document_footer_font_size).toBe(10);
+    expect(updated.document_top_margin_in).toBe(1.25);
+    expect(updated.document_bottom_margin_in).toBe(0.5);
+
+    const reloaded = db.getOrgSettings();
+    expect(reloaded.thank_you_signature_size).toBe(44);
+    expect(reloaded.document_header_font_size).toBe(16);
+    expect(reloaded.thank_you_body_font_size).toBe(11);
+    expect(reloaded.tax_statement_body_font_size).toBe(12);
+    expect(reloaded.document_footer_font_size).toBe(10);
+    expect(reloaded.document_top_margin_in).toBe(1.25);
+    expect(reloaded.document_bottom_margin_in).toBe(0.5);
   });
 });

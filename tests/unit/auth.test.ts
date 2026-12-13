@@ -3,7 +3,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { DonorDatabase } from '../../src/server/database';
 
-describe('User Authentication, Passwords & Sessions', () => {
+describe('SQLite User Authentication, Sessions & Master Admin Rules', () => {
   let db: DonorDatabase;
 
   beforeEach(() => {
@@ -14,86 +14,55 @@ describe('User Authentication, Passwords & Sessions', () => {
     db.close();
   });
 
-  it('creates an initial admin user, hashes password, and authenticates case-insensitively', () => {
-    expect(db.hasAnyUsers()).toBe(false);
+  it('seeds default @admin account and authenticates case-insensitively', () => {
+    const users = db.listUsers();
+    expect(users).toHaveLength(1);
+    expect(users[0].username).toBe('admin');
+    expect(users[0].role).toBe('admin');
+    expect(users[0].active).toBe(true);
 
-    const admin = db.createInitialAdmin({
-      username: 'AdminUser',
-      password: 'secret-password-123',
-      display_name: 'Primary Admin',
-      email: 'admin@example.org',
-    });
+    expect(db.authenticateUser('admin', 'wrong-password')).toBeNull();
 
-    expect(admin.username).toBe('adminuser');
-    expect(admin.role).toBe('admin');
-    expect(admin.is_active).toBe(true);
-    expect(db.hasAnyUsers()).toBe(true);
-
-    // Cannot create a second initial admin once users exist
-    expect(() =>
-      db.createInitialAdmin({
-        username: 'another',
-        password: 'password123',
-      })
-    ).toThrow(/already been created/i);
-
-    // Wrong password returns null
-    expect(db.authenticateUser('adminuser', 'wrong-password')).toBeNull();
-
-    // Correct password with mixed-case username succeeds and updates last_login_at
-    const authed = db.authenticateUser('ADMINUSER', 'secret-password-123');
+    const authed = db.authenticateUser('ADMIN', 'admin');
     expect(authed).not.toBeNull();
-    expect(authed?.id).toBe(admin.id);
-    expect(authed?.last_login_at).not.toBe('');
+    expect(authed?.username).toBe('admin');
   });
 
-  it('manages sessions, password changes, admin resets, and last-admin protection', () => {
-    const admin = db.createInitialAdmin({
-      username: 'admin',
-      password: 'admin-password',
-    });
+  it('manages SQLite user sessions, password changes, deactivation, and last-admin protection', () => {
     const staff = db.createUser({
       username: 'staff1',
       password: 'staff-password',
       display_name: 'Staff Member',
-      role: 'staff',
+      role: 'user',
     });
 
-    // Session lifecycle
-    const session = db.createSession(staff.id);
+    const session = db.createSession(staff.username);
     expect(db.getSessionUser(session.token)?.username).toBe('staff1');
 
     // Change own password
     expect(() =>
-      db.changeOwnPassword(staff.id, 'wrong-current', 'new-staff-pass')
+      db.changeOwnPassword('staff1', 'wrong-current', 'new-staff-pass')
     ).toThrow(/incorrect/i);
-    db.changeOwnPassword(staff.id, 'staff-password', 'new-staff-pass');
+    db.changeOwnPassword('staff1', 'staff-password', 'new-staff-pass');
     expect(db.authenticateUser('staff1', 'staff-password')).toBeNull();
-    expect(db.authenticateUser('staff1', 'new-staff-pass')?.id).toBe(staff.id);
+    expect(db.authenticateUser('staff1', 'new-staff-pass')?.username).toBe('staff1');
 
-    // Admin resets staff password -> invalidates staff sessions
-    db.resetUserPassword(staff.id, 'reset-pass-999');
+    // Deactivating user invalidates their active SQLite sessions
+    db.updateUser('staff1', { active: false });
     expect(db.getSessionUser(session.token)).toBeNull();
-    expect(db.authenticateUser('staff1', 'reset-pass-999')?.id).toBe(staff.id);
-
-    // Deactivated user cannot log in
-    db.updateUser(staff.id, { is_active: false }, admin.id);
-    expect(() => db.authenticateUser('staff1', 'reset-pass-999')).toThrow(/inactive/i);
+    expect(db.authenticateUser('staff1', 'new-staff-pass')).toBeNull();
 
     // Last-admin protections
-    expect(() => db.updateUser(admin.id, { is_active: false }, admin.id)).toThrow(
-      /own account/i
-    );
-    expect(() => db.updateUser(admin.id, { role: 'staff' })).toThrow(/at least one active/i);
-    expect(() => db.deleteUser(admin.id)).toThrow(/last active administrator/i);
+    expect(() => db.updateUser('admin', { role: 'user' })).toThrow(/last active administrator/i);
+    expect(() => db.updateUser('admin', { active: false })).toThrow(/last active administrator/i);
+    expect(() => db.deleteUser('admin')).toThrow(/last active administrator/i);
 
-    // Can delete staff user
-    db.deleteUser(staff.id, admin.id);
+    db.deleteUser('staff1');
     expect(db.listUsers()).toHaveLength(1);
   });
 });
 
-describe('Express Auth & User Management HTTP API', () => {
+describe('Express Auth, RBAC & Master Admin HTTP API', () => {
   let server: http.Server;
   let baseUrl: string;
   let serverDb: DonorDatabase;
@@ -115,87 +84,111 @@ describe('Express Auth & User Management HTTP API', () => {
     serverDb.close();
   });
 
-  it('enforces auth on API routes, supports setup, login, user management, and logout', async () => {
-    // 1. Unauthenticated status shows needsSetup: true
-    const statusRes1 = await fetch(`${baseUrl}/api/auth/status`);
-    expect(statusRes1.status).toBe(200);
-    const status1 = (await statusRes1.json()) as {
-      authenticated: boolean;
-      needsSetup: boolean;
-      user: unknown;
-    };
-    expect(status1.authenticated).toBe(false);
-    expect(status1.needsSetup).toBe(true);
+  it('enforces session auth on API routes, master @admin rules, RBAC, and logout', async () => {
+    // 1. Pre-login endpoints are accessible; protected /api/donors returns 401
+    const curUserRes = await fetch(`${baseUrl}/api/auth/current-user`);
+    expect(curUserRes.status).toBe(200);
+    expect(await curUserRes.json()).toEqual({ user: null });
 
-    // 2. Protected route rejects unauthenticated request with 401
+    const adminStatusRes = await fetch(`${baseUrl}/api/admin/status`);
+    expect(adminStatusRes.status).toBe(200);
+
     const donorsUnauth = await fetch(`${baseUrl}/api/donors`);
     expect(donorsUnauth.status).toBe(401);
 
-    // 3. Initial setup creates admin and sets session cookie
-    const setupRes = await fetch(`${baseUrl}/api/auth/setup`, {
+    // 2. Sign in as default @admin
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        username: 'director',
-        password: 'director-password',
-        display_name: 'Executive Director',
-      }),
+      body: JSON.stringify({ username: 'admin', password: 'admin' }),
     });
-    expect(setupRes.status).toBe(200);
-    const setCookie = setupRes.headers.get('set-cookie') || '';
-    const adminCookie = setCookie.split(';')[0];
+    expect(loginRes.status).toBe(200);
+    const adminCookie = (loginRes.headers.get('set-cookie') || '').split(';')[0];
     expect(adminCookie).toContain('donorbuilder_session=');
 
-    // 4. Authenticated admin can access /api/donors and create a staff user
+    // 3. @admin can access /api/donors and create a secondary admin + a standard user
     const donorsAuthed = await fetch(`${baseUrl}/api/donors`, {
       headers: { Cookie: adminCookie },
     });
     expect(donorsAuthed.status).toBe(200);
 
-    const createStaffRes = await fetch(`${baseUrl}/api/users`, {
+    const createCoAdmin = await fetch(`${baseUrl}/api/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({
+        username: 'coadmin',
+        display_name: 'Co-Admin',
+        password: 'coadmin-password',
+        role: 'admin',
+      }),
+    });
+    expect(createCoAdmin.status).toBe(200);
+
+    const createStandard = await fetch(`${baseUrl}/api/users`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
       body: JSON.stringify({
         username: 'assistant',
+        display_name: 'Assistant',
         password: 'assistant-password',
-        display_name: 'Development Assistant',
-        role: 'staff',
+        role: 'user',
       }),
     });
-    expect(createStaffRes.status).toBe(200);
+    expect(createStandard.status).toBe(200);
 
-    // 5. Staff user can log in and access /api/donors, but gets 403 on /api/users
-    const staffLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+    // 4. Secondary admin CANNOT modify/delete @admin or run factory zero-out
+    const coAdminLogin = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        username: 'assistant',
-        password: 'assistant-password',
-      }),
+      body: JSON.stringify({ username: 'coadmin', password: 'coadmin-password' }),
     });
-    expect(staffLoginRes.status).toBe(200);
-    const staffCookie = (staffLoginRes.headers.get('set-cookie') || '').split(';')[0];
+    const coAdminCookie = (coAdminLogin.headers.get('set-cookie') || '').split(';')[0];
 
-    const staffDonors = await fetch(`${baseUrl}/api/donors`, {
-      headers: { Cookie: staffCookie },
+    const modifyMasterRes = await fetch(`${baseUrl}/api/users/admin`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: coAdminCookie },
+      body: JSON.stringify({ display_name: 'Hijacked' }),
     });
-    expect(staffDonors.status).toBe(200);
+    expect(modifyMasterRes.status).toBe(403);
 
-    const staffUsers = await fetch(`${baseUrl}/api/users`, {
-      headers: { Cookie: staffCookie },
+    const deleteMasterRes = await fetch(`${baseUrl}/api/users/admin`, {
+      method: 'DELETE',
+      headers: { Cookie: coAdminCookie },
     });
-    expect(staffUsers.status).toBe(403);
+    expect(deleteMasterRes.status).toBe(403);
+
+    const coAdminZeroOut = await fetch(`${baseUrl}/api/admin/zero-out`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: coAdminCookie },
+      body: JSON.stringify({ adminPassphrase: 'coadmin-password' }),
+    });
+    expect(coAdminZeroOut.status).toBe(403);
+
+    // 5. Standard user can access /api/donors, but gets 403 on /api/users and /api/export/json
+    const userLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'assistant', password: 'assistant-password' }),
+    });
+    const userCookie = (userLogin.headers.get('set-cookie') || '').split(';')[0];
+
+    expect((await fetch(`${baseUrl}/api/donors`, { headers: { Cookie: userCookie } })).status).toBe(
+      200
+    );
+    expect((await fetch(`${baseUrl}/api/users`, { headers: { Cookie: userCookie } })).status).toBe(
+      403
+    );
+    expect(
+      (await fetch(`${baseUrl}/api/export/json`, { headers: { Cookie: userCookie } })).status
+    ).toBe(403);
 
     // 6. Logout invalidates the session cookie
-    const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
+    await fetch(`${baseUrl}/api/auth/logout`, {
       method: 'POST',
-      headers: { Cookie: staffCookie },
+      headers: { Cookie: userCookie },
     });
-    expect(logoutRes.status).toBe(200);
-
-    const afterLogout = await fetch(`${baseUrl}/api/donors`, {
-      headers: { Cookie: staffCookie },
-    });
-    expect(afterLogout.status).toBe(401);
+    expect((await fetch(`${baseUrl}/api/donors`, { headers: { Cookie: userCookie } })).status).toBe(
+      401
+    );
   });
 });
