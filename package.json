@@ -1,0 +1,39 @@
+{
+  "name": "donorbuilder",
+  "productName": "DonorBuilder",
+  "version": "1.0.0",
+  "description": "Non-Profit Donor, Donation, Grantor, Grant & Mailing Management System",
+  "license": "MIT",
+  "main": "dist-server/server/index.js",
+  "scripts": {
+    "dev:server": "tsx watch src/server/index.ts",
+    "dev:vite": "vite",
+    "dev": "concurrently -k \"npm run dev:server\" \"npm run dev:vite\"",
+    "build:server": "tsc -p tsconfig.server.json",
+    "build:client": "vite build",
+    "build": "npm run build:server && npm run build:client",
+    "start": "npm run build && node dist-server/server/index.js",
+    "serve": "node dist-server/server/index.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "lucide-react": "^0.511.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.7",
+    "@types/express": "^5.0.3",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.4.1",
+    "concurrently": "^9.1.2",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "tailwindcss": "^4.1.7",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vitest": "^3.1.3"
+  }
+}
