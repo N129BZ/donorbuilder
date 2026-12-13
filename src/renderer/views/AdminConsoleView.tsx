@@ -81,6 +81,8 @@ export const AdminConsoleView: React.FC<{
     const [userBusy, setUserBusy] = useState(false);
     const [resetPwTarget, setResetPwTarget] = useState<string | null>(null);
     const [resetPwValue, setResetPwValue] = useState('');
+    const [deleteUserTarget, setDeleteUserTarget] = useState<AppUser | null>(null);
+    const [deleteUserBusy, setDeleteUserBusy] = useState(false);
 
     const refreshUsers = async () => {
       try {
@@ -765,15 +767,7 @@ export const AdminConsoleView: React.FC<{
                     <button
                       type="button"
                       disabled={isSelf || isMasterAdminRow}
-                      onClick={async () => {
-                        try {
-                          await api.deleteUser(u.username);
-                          await refreshUsers();
-                          onNotify('success', `Deleted @${u.username}`);
-                        } catch (err) {
-                          onNotify('error', (err as Error).message);
-                        }
-                      }}
+                      onClick={() => setDeleteUserTarget(u)}
                       className="p-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 disabled:opacity-40"
                       title="Delete user"
                     >
@@ -783,6 +777,53 @@ export const AdminConsoleView: React.FC<{
                 </div>
               );
             })}
+          </div>
+        </div>
+
+        {/* DATABASE BACKUP & JSON ARCHIVE EXPORT PANEL */}
+        <div
+          data-testid="admin-section-database-backup"
+          className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs flex flex-wrap items-center justify-between gap-4"
+        >
+          <div className="flex items-start gap-3">
+            <div className="p-2 rounded-lg bg-emerald-50 text-emerald-700 shrink-0 mt-0.5">
+              <HardDriveDownload className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Database Backup &amp; Organization Archive Export
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Download a full SQLite database snapshot or portable JSON organization archive anytime.
+              </p>
+              <p className="text-xs text-slate-600 mt-1.5">
+                Current records:{' '}
+                <span className="font-medium text-slate-800">
+                  {appInfo
+                    ? `${appInfo.counts.donors} donors, ${appInfo.counts.donations} donations, ${appInfo.counts.communityContacts} community contacts, ${appInfo.counts.grantors} grantors, ${appInfo.counts.grants} grants`
+                    : 'Loaded'}
+                </span>
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onBackupDb}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 shadow-xs"
+            >
+              <HardDriveDownload className="w-3.5 h-3.5" />
+              Save .sqlite Backup
+            </button>
+            <button
+              type="button"
+              onClick={onExportJsonArchive}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 shadow-xs"
+            >
+              <FileJson className="w-3.5 h-3.5" />
+              Export .json Archive
+            </button>
           </div>
         </div>
 
@@ -812,38 +853,7 @@ export const AdminConsoleView: React.FC<{
             </div>
           </div>
 
-          {/* Step 1: Recommended Backup */}
-          <div className="bg-slate-50 rounded-xl p-4 border border-slate-200 flex flex-wrap items-center justify-between gap-3">
-            <div className="text-xs text-slate-600">
-              <strong className="text-slate-900 block">
-                Step 1 (Optional): Archive Current Database Before Zeroing Out
-              </strong>
-              Current records:{' '}
-              {appInfo
-                ? `${appInfo.counts.donors} donors, ${appInfo.counts.donations} donations, ${appInfo.counts.communityContacts} community contacts, ${appInfo.counts.grantors} grantors, ${appInfo.counts.grants} grants`
-                : 'Loaded'}
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onBackupDb}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
-              >
-                <HardDriveDownload className="w-3.5 h-3.5" />
-                Save .sqlite Backup
-              </button>
-              <button
-                type="button"
-                onClick={onExportJsonArchive}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50"
-              >
-                <FileJson className="w-3.5 h-3.5" />
-                Export .json Archive
-              </button>
-            </div>
-          </div>
-
-          {/* Step 2: Confirm & Execute Zero-Out */}
+          {/* Confirm & Execute Zero-Out */}
           {!isMasterAdmin && (
             <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-950 font-medium">
               Disabled: Only the master <code className="font-mono font-bold">admin</code> account can zero out the application. You are signed in as <code className="font-mono font-bold">@{currentUser.username}</code>.
@@ -932,6 +942,37 @@ export const AdminConsoleView: React.FC<{
             if (!partialZeroOutBusy) setConfirmPartialZeroOut(null);
           }}
           onConfirm={handleConfirmPartialZeroOut}
+        />
+
+        {/* Confirmation Modal for Deleting a User Account */}
+        <ConfirmModal
+          open={deleteUserTarget !== null}
+          title="Delete User Account"
+          message={
+            deleteUserTarget
+              ? `Are you sure you want to permanently delete user "${deleteUserTarget.display_name}" (@${deleteUserTarget.username})? Any active sessions for this user will be signed out immediately.`
+              : ''
+          }
+          confirmLabel={deleteUserBusy ? 'Deleting...' : 'Delete Account'}
+          danger
+          onCancel={() => {
+            if (!deleteUserBusy) setDeleteUserTarget(null);
+          }}
+          onConfirm={async () => {
+            if (!deleteUserTarget || deleteUserBusy) return;
+            const target = deleteUserTarget;
+            setDeleteUserBusy(true);
+            try {
+              await api.deleteUser(target.username);
+              setDeleteUserTarget(null);
+              await refreshUsers();
+              onNotify('success', `Deleted @${target.username}`);
+            } catch (err) {
+              onNotify('error', (err as Error).message);
+            } finally {
+              setDeleteUserBusy(false);
+            }
+          }}
         />
       </div>
     );
