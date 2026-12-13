@@ -541,7 +541,14 @@ export const GrantsView: React.FC<{
     if (grantSortKey === 'title') cmp = (a.grant_title || '').localeCompare(b.grant_title || '');
     else if (grantSortKey === 'status') cmp = (a.status || '').localeCompare(b.status || '');
     else if (grantSortKey === 'dates')
-      cmp = (a.application_date || a.deadline_date || '').localeCompare(b.application_date || b.deadline_date || '');
+      cmp = (
+        a.application_deadline ||
+        a.next_report_due_date ||
+        a.submitted_date ||
+        ''
+      ).localeCompare(
+        b.application_deadline || b.next_report_due_date || b.submitted_date || ''
+      );
     else if (grantSortKey === 'requested') cmp = (a.amount_requested || 0) - (b.amount_requested || 0);
     else if (grantSortKey === 'awarded') cmp = (a.amount_awarded || 0) - (b.amount_awarded || 0);
     else if (grantSortKey === 'received') cmp = (a.amount_received || 0) - (b.amount_received || 0);
@@ -951,10 +958,15 @@ export const GrantsView: React.FC<{
                       application_deadline: activeGrantForModal.application_deadline,
                       submitted_date: activeGrantForModal.submitted_date,
                       decision_date: activeGrantForModal.decision_date,
-                      start_date: activeGrantForModal.start_date,
-                      end_date: activeGrantForModal.end_date,
+                      project_start_date: activeGrantForModal.project_start_date,
+                      project_end_date: activeGrantForModal.project_end_date,
                       next_report_due_date: activeGrantForModal.next_report_due_date,
+                      match_required: activeGrantForModal.match_required,
                       lead_writer: activeGrantForModal.lead_writer,
+                      restrictions: activeGrantForModal.restrictions,
+                      reporting_requirements: activeGrantForModal.reporting_requirements,
+                      acknowledgment_sent: activeGrantForModal.acknowledgment_sent,
+                      acknowledgment_date: activeGrantForModal.acknowledgment_date,
                       notes: activeGrantForModal.notes,
                     },
                     activeGrantForModal.id

@@ -406,7 +406,7 @@ export const GrantorsView: React.FC<{
     if (sortKey === 'name') cmp = (a.organization_name || '').localeCompare(b.organization_name || '');
     else if (sortKey === 'contact') cmp = (a.contact_name || '').localeCompare(b.contact_name || '');
     else if (sortKey === 'range') cmp = (a.typical_grant_max || 0) - (b.typical_grant_max || 0);
-    else if (sortKey === 'apps') cmp = (a.grant_count || 0) - (b.grant_count || 0);
+    else if (sortKey === 'apps') cmp = (a.applications_count || 0) - (b.applications_count || 0);
     else if (sortKey === 'awarded') cmp = (a.total_awarded || 0) - (b.total_awarded || 0);
     else if (sortKey === 'received') cmp = (a.total_received || 0) - (b.total_received || 0);
     return sortDir === 'asc' ? cmp : -cmp;
