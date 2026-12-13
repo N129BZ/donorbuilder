@@ -133,7 +133,7 @@ function renderThankYouLetterBody(donation, org, donor) {
         ? `\n\nWe are honored to recognize this special gift made ${donation.tribute_type.toLowerCase()} ${donation.tribute_name}.`
         : '';
     const template = org.thank_you_template ||
-        `Dear {{salutation}},\n\nOn behalf of everyone at {{org_name}}, thank you sincerely for your generous contribution of {{amount}} received on {{donation_date}} in support of our {{fund_name}}.{{tribute_note}}\n\nYour partnership directly sustains our mission and makes a lasting, measurable impact in our community.\n\n{{tax_statement}}\n\nWith heartfelt gratitude,\n\n{{signatory_name}}\n{{signatory_title}}\n{{org_name}}`;
+        `Dear {{salutation}},\n\nOn behalf of everyone at {{org_name}}, thank you sincerely for your generous contribution of {{amount}} received on {{donation_date}} in support of our {{fund_name}}.{{tribute_note}}\n\nYour partnership directly sustains our mission and makes a lasting, measurable impact in our community.\n\n{{tax_statement}}`;
     return template
         .replace(/\{\{salutation\}\}/g, salutation)
         .replace(/\{\{donor_name\}\}/g, donorName)

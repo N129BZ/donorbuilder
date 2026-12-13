@@ -93,45 +93,19 @@ function requireAdminUser(req, res) {
     return user;
 }
 // Public Authentication Routes
-app.get('/api/auth/status', (req, res) => {
+app.get('/api/auth/current-user', (req, res) => {
     const user = getAuthenticatedUser(req);
-    res.json({
-        authenticated: Boolean(user),
-        needsSetup: !db.hasAnyUsers(),
-        user,
-    });
-});
-app.post('/api/auth/setup', (req, res) => {
-    if (db.hasAnyUsers()) {
-        res.status(403).json({ error: 'Initial administrator account has already been created.' });
-        return;
-    }
-    const user = db.createInitialAdmin({
-        username: String(req.body?.username || ''),
-        password: String(req.body?.password || ''),
-        display_name: String(req.body?.display_name || ''),
-        email: String(req.body?.email || ''),
-    });
-    const session = db.createSession(user.id);
-    setSessionCookie(res, session.token);
     res.json({ user });
 });
 app.post('/api/auth/login', (req, res) => {
     const username = String(req.body?.username || '');
     const password = String(req.body?.password || '');
-    let user = null;
-    try {
-        user = db.authenticateUser(username, password);
-    }
-    catch (err) {
-        res.status(403).json({ error: err.message });
-        return;
-    }
+    const user = db.authenticateUser(username, password);
     if (!user) {
-        res.status(401).json({ error: 'Invalid username or password.' });
+        res.status(401).json({ error: 'Invalid username or password, or account is disabled.' });
         return;
     }
-    const session = db.createSession(user.id);
+    const session = db.createSession(user.username);
     setSessionCookie(res, session.token);
     res.json({ user });
 });
@@ -143,12 +117,16 @@ app.post('/api/auth/logout', (req, res) => {
     clearSessionCookie(res);
     res.json({ ok: true });
 });
+// Public pre-login admin status check (used by LoginView for default password hint)
+app.get('/api/admin/status', (_req, res) => {
+    res.json(db.getAdminStatus());
+});
 // Require authentication for all remaining /api/* routes
 app.use('/api', (req, res, next) => {
-    if (req.path === '/auth/status' ||
-        req.path === '/auth/setup' ||
+    if (req.path === '/auth/current-user' ||
         req.path === '/auth/login' ||
-        req.path === '/auth/logout') {
+        req.path === '/auth/logout' ||
+        req.path === '/admin/status') {
         next();
         return;
     }
@@ -163,7 +141,8 @@ app.use('/api', (req, res, next) => {
 // Authenticated User & Account Management Routes
 app.post('/api/auth/change-password', (req, res) => {
     const user = res.locals.user;
-    db.changeOwnPassword(user.id, String(req.body?.currentPassword || ''), String(req.body?.newPassword || ''));
+    db.changeOwnPassword(user.username, String(req.body?.currentPassword || ''), String(req.body?.newPassword || ''));
+    broadcastDbChanged();
     res.json({ ok: true });
 });
 app.get('/api/users', (req, res) => {
@@ -177,30 +156,39 @@ app.post('/api/users', (req, res) => {
     const created = db.createUser({
         username: String(req.body?.username || ''),
         display_name: String(req.body?.display_name || ''),
-        email: String(req.body?.email || ''),
-        role: req.body?.role === 'admin' ? 'admin' : 'staff',
+        role: req.body?.role === 'admin' ? 'admin' : 'user',
         password: String(req.body?.password || ''),
     });
     res.json(created);
 });
-app.put('/api/users/:id', (req, res) => {
+app.put('/api/users/:username', (req, res) => {
     const admin = requireAdminUser(req, res);
     if (!admin)
         return;
-    const updated = db.updateUser(Number(req.params.id), req.body, admin.id);
+    const target = String(req.params.username || '').trim().toLowerCase();
+    if (target === 'admin' && admin.username !== 'admin') {
+        res.status(403).json({
+            error: 'Only the master admin account (@admin) can modify the Administrator account.',
+        });
+        return;
+    }
+    const updated = db.updateUser(target, req.body || {});
     res.json(updated);
 });
-app.post('/api/users/:id/reset-password', (req, res) => {
-    if (!requireAdminUser(req, res))
-        return;
-    db.resetUserPassword(Number(req.params.id), String(req.body?.newPassword || ''));
-    res.json({ ok: true });
-});
-app.delete('/api/users/:id', (req, res) => {
+app.delete('/api/users/:username', (req, res) => {
     const admin = requireAdminUser(req, res);
     if (!admin)
         return;
-    db.deleteUser(Number(req.params.id), admin.id);
+    const target = String(req.params.username || '').trim().toLowerCase();
+    if (target === admin.username) {
+        res.status(400).json({ error: 'You cannot delete your own active account.' });
+        return;
+    }
+    if (target === 'admin') {
+        res.status(403).json({ error: 'The master admin account (@admin) cannot be deleted.' });
+        return;
+    }
+    db.deleteUser(target);
     res.json({ ok: true });
 });
 // SSE event stream
@@ -230,53 +218,78 @@ app.get('/api/app-info', (_req, res) => {
     });
 });
 // Admin security & database utilities
-app.get('/api/admin/status', (_req, res) => {
+app.post('/api/admin/setup-passphrase', (req, res) => {
+    if (!requireAdminUser(req, res))
+        return;
+    db.setupAdminPassphrase(String(req.body?.passphrase || ''));
+    broadcastDbChanged();
     res.json(db.getAdminStatus());
 });
-app.post('/api/admin/setup-passphrase', (req, res) => {
-    const status = db.setupAdminPassphrase(String(req.body?.passphrase || ''));
-    broadcastDbChanged();
-    res.json(status);
-});
 app.post('/api/admin/verify-passphrase', (req, res) => {
-    const ok = db.verifyAdminPassphrase(String(req.body?.passphrase || ''));
+    const admin = requireAdminUser(req, res);
+    if (!admin)
+        return;
+    const ok = db.verifyAdminPassphrase(String(req.body?.passphrase || ''), admin.username);
     res.json({ ok });
 });
 app.post('/api/admin/change-passphrase', (req, res) => {
-    const ok = db.changeAdminPassphrase(String(req.body?.currentPassphrase || ''), String(req.body?.newPassphrase || ''));
+    if (!requireAdminUser(req, res))
+        return;
+    db.changeAdminPassphrase(String(req.body?.currentPassphrase || ''), String(req.body?.newPassphrase || ''));
     broadcastDbChanged();
-    res.json({ ok });
+    res.json({ ok: true });
 });
 app.post('/api/admin/zero-out', (req, res) => {
-    const status = db.zeroOutForNewOrganization(String(req.body?.adminPassphrase || ''), Boolean(req.body?.resetAdminPassphrase));
+    const admin = requireAdminUser(req, res);
+    if (!admin)
+        return;
+    if (admin.username !== 'admin') {
+        res.status(403).json({
+            error: 'Only the master admin account (@admin) can zero out the application.',
+        });
+        return;
+    }
+    const status = db.zeroOutForNewOrganization(String(req.body?.adminPassphrase || ''), Boolean(req.body?.resetAdminPassphrase), admin.username);
     broadcastDbChanged();
     res.json({ ok: true, status, counts: db.getRecordCounts() });
 });
 app.post('/api/admin/zero-out-donors', (req, res) => {
-    const result = db.zeroOutDonorData(String(req.body?.adminPassphrase || ''));
+    const admin = requireAdminUser(req, res);
+    if (!admin)
+        return;
+    const passphrase = String(req.body?.adminPassphrase || '');
+    const result = db.zeroOutDonorData(passphrase, admin.username, !passphrase);
     broadcastDbChanged();
     res.json({ ok: true, ...result, counts: db.getRecordCounts() });
 });
 app.post('/api/admin/zero-out-community', (req, res) => {
-    const result = db.zeroOutCommunityData(String(req.body?.adminPassphrase || ''));
+    const admin = requireAdminUser(req, res);
+    if (!admin)
+        return;
+    const passphrase = String(req.body?.adminPassphrase || '');
+    const result = db.zeroOutCommunityData(passphrase, admin.username, !passphrase);
     broadcastDbChanged();
     res.json({ ok: true, ...result, counts: db.getRecordCounts() });
 });
 app.post('/api/admin/seed-demo', (req, res) => {
-    if (!db.isDatabaseEmpty()) {
-        if (!db.verifyAdminPassphrase(String(req.body?.adminPassphrase || ''))) {
-            res.status(403).json({
-                error: 'Administrator password verification failed. Sample data cannot overwrite an existing database.',
-            });
-            return;
-        }
+    const admin = requireAdminUser(req, res);
+    if (!admin)
+        return;
+    const passphrase = String(req.body?.adminPassphrase || '');
+    if (passphrase && !db.verifyAdminPassphrase(passphrase, admin.username)) {
+        res.status(403).json({
+            error: 'Administrator password verification failed. Sample data cannot overwrite an existing database.',
+        });
+        return;
     }
     (0, seed_1.seedDemoData)(db);
     broadcastDbChanged();
     res.json({ ok: true, counts: db.getRecordCounts() });
 });
 // Backup & Restore SQLite
-app.get('/api/backup/sqlite', (_req, res) => {
+app.get('/api/backup/sqlite', (req, res) => {
+    if (!requireAdminUser(req, res))
+        return;
     const tmpFile = node_path_1.default.join(node_os_1.default.tmpdir(), `donorbuilder-backup-${Date.now()}.sqlite`);
     db.backupTo(tmpFile);
     const stamp = new Date().toISOString().slice(0, 10);
@@ -285,8 +298,11 @@ app.get('/api/backup/sqlite', (_req, res) => {
     });
 });
 app.post('/api/restore/sqlite', express_1.default.raw({ type: 'application/octet-stream', limit: '100mb' }), (req, res) => {
+    const admin = requireAdminUser(req, res);
+    if (!admin)
+        return;
     const passphrase = String(req.header('x-admin-passphrase') || '');
-    if (!db.isDatabaseEmpty() && !db.verifyAdminPassphrase(passphrase)) {
+    if (passphrase && !db.verifyAdminPassphrase(passphrase, admin.username)) {
         res.status(403).json({
             error: 'Administrator password verification failed. Cannot restore database.',
         });
@@ -363,7 +379,9 @@ app.post('/api/import/mapped-csv', (req, res) => {
     broadcastDbChanged();
     res.json(summary);
 });
-app.get('/api/export/json', (_req, res) => {
+app.get('/api/export/json', (req, res) => {
+    if (!requireAdminUser(req, res))
+        return;
     const json = db.exportJsonArchive();
     const stamp = new Date().toISOString().slice(0, 10);
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -376,11 +394,59 @@ app.post('/api/import/json', (req, res) => {
     res.json(summary);
 });
 app.post('/api/import/json-overwrite', (req, res) => {
-    const summary = db.overwriteFromJsonArchive(String(req.body?.jsonContent || ''), String(req.body?.adminPassphrase || ''));
+    const admin = requireAdminUser(req, res);
+    if (!admin)
+        return;
+    const passphrase = String(req.body?.adminPassphrase || '');
+    const summary = db.overwriteFromJsonArchive(String(req.body?.jsonContent || ''), passphrase, admin.username, !passphrase);
     broadcastDbChanged();
     res.json(summary);
 });
-// Organization Settings & Onboarding
+// Organization Settings, Logo Upload & Onboarding
+app.post('/api/org/logo', (req, res) => {
+    if (!requireAdminUser(req, res))
+        return;
+    const rawName = String(req.body?.fileName || '').trim();
+    const dataBase64 = String(req.body?.dataBase64 || '').trim();
+    if (!rawName || !dataBase64) {
+        res.status(400).json({ error: 'Missing logo filename or image data.' });
+        return;
+    }
+    const ext = node_path_1.default.extname(rawName).toLowerCase();
+    const allowedExts = new Set(['.png', '.jpg', '.jpeg', '.svg', '.webp', '.gif']);
+    if (!allowedExts.has(ext)) {
+        res.status(400).json({ error: 'Unsupported image format. Please use PNG, JPG, SVG, WEBP, or GIF.' });
+        return;
+    }
+    const baseName = node_path_1.default
+        .basename(rawName, ext)
+        .replace(/[^a-zA-Z0-9._-]/g, '_')
+        .slice(0, 64) || 'logo';
+    const safeFileName = `${baseName}${ext}`;
+    const buffer = Buffer.from(dataBase64, 'base64');
+    const dataImagesDir = node_path_1.default.join(DATA_DIR, 'images');
+    node_fs_1.default.mkdirSync(dataImagesDir, { recursive: true });
+    node_fs_1.default.writeFileSync(node_path_1.default.join(dataImagesDir, safeFileName), buffer);
+    try {
+        const publicImagesDir = node_path_1.default.resolve(process.cwd(), 'public', 'images');
+        node_fs_1.default.mkdirSync(publicImagesDir, { recursive: true });
+        node_fs_1.default.writeFileSync(node_path_1.default.join(publicImagesDir, safeFileName), buffer);
+    }
+    catch {
+        // Ignore if public/images is not writable in deployed environment
+    }
+    try {
+        const distImagesDir = node_path_1.default.resolve(process.cwd(), 'dist', 'images');
+        if (node_fs_1.default.existsSync(node_path_1.default.resolve(process.cwd(), 'dist'))) {
+            node_fs_1.default.mkdirSync(distImagesDir, { recursive: true });
+            node_fs_1.default.writeFileSync(node_path_1.default.join(distImagesDir, safeFileName), buffer);
+        }
+    }
+    catch {
+        // Ignore if dist/images is not writable
+    }
+    res.json({ canceled: false, logoUrl: `./images/${safeFileName}` });
+});
 app.get('/api/org', (_req, res) => {
     res.json(db.getOrgSettings());
 });
@@ -591,6 +657,15 @@ app.use('/api', (err, _req, res, _next) => {
     const message = err instanceof Error ? err.message : 'Internal server error';
     res.status(400).json({ error: message });
 });
+// Serve uploaded custom logos from DATA_DIR/images
+const dataImagesDir = node_path_1.default.join(DATA_DIR, 'images');
+if (node_fs_1.default.existsSync(dataImagesDir)) {
+    app.use('/images', express_1.default.static(dataImagesDir));
+}
+else {
+    node_fs_1.default.mkdirSync(dataImagesDir, { recursive: true });
+    app.use('/images', express_1.default.static(dataImagesDir));
+}
 // Serve built React frontend in production
 const distDir = node_path_1.default.resolve(process.cwd(), 'dist');
 if (node_fs_1.default.existsSync(distDir)) {

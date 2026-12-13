@@ -31,16 +31,21 @@ On behalf of {{org_name}}, thank you sincerely for your generous gift of {{amoun
 
 Your partnership directly sustains our mission and makes a lasting impact in our community.
 
-{{tax_statement}}
-
-With warm appreciation,
-
-{{signatory_name}}
-{{signatory_title}}
-{{org_name}}`,
+{{tax_statement}}`,
     tax_statement_boilerplate: 'No goods or services were provided in exchange for this contribution. {{org_name}} is a registered 501(c)(3) tax-exempt non-profit organization (EIN: {{ein}}). Please retain this letter for your tax records.',
+    document_header_template: '{{address_line1}}\n{{city_state_zip}}\n{{phone}}\nEIN: {{ein}}',
+    tax_statement_body_template: 'Dear {{salutation}}, thank you for your generous support of {{org_name}} during {{year}}. Below is your official itemized annual contribution record for tax filing purposes.\n\n{{donations_table}}',
+    tax_statement_footer_template: 'With sincere thanks for your support in {{year}},\n\n{{signature}}\n{{signatory_name}}\n{{signatory_title}}\n{{org_name}}',
+    tax_statement_table_font_size: 10,
+    tax_statement_table_header_font_size: 10,
+    document_top_margin_in: 0.75,
+    document_bottom_margin_in: 0.75,
+    document_header_font_size: 12,
+    thank_you_body_font_size: 14,
+    tax_statement_body_font_size: 14,
+    document_footer_font_size: 12,
     thank_you_logo_enabled: true,
-    thank_you_logo_url: './images/HLHFH-logo.png',
+    thank_you_logo_url: './images/donorbuilder-icon.svg',
     thank_you_logo_position: 'top-left',
     thank_you_logo_height: 56,
     thank_you_logo_offset_x: 0,
@@ -53,6 +58,7 @@ With warm appreciation,
     default_donation_fund_id: null,
     fiscal_year_start_month: 1,
     currency_symbol: '$',
+    table_header_theme: 'emerald',
     org_initialized: false,
 };
 function hashPassphrase(passphrase, saltHex) {
@@ -304,13 +310,19 @@ class DonorDatabase {
         // Ensure blank default org settings exist (empty database by default)
         const insertSetting = this.db.prepare('INSERT OR IGNORE INTO org_settings (key, value) VALUES (?, ?)');
         for (const [k, v] of Object.entries(BLANK_ORG_SETTINGS)) {
-            if (k === 'org_initialized') {
+            if (k === 'org_initialized' ||
+                k === 'thank_you_logo_enabled' ||
+                k === 'thank_you_signature_enabled') {
                 insertSetting.run(k, v ? '1' : '0');
+            }
+            else if (k === 'default_donation_fund_id') {
+                insertSetting.run(k, v ? String(v) : '');
             }
             else {
                 insertSetting.run(k, String(v));
             }
         }
+        this.ensureDefaultAdminUser();
     }
     // ==================== ORGANIZATION SETTINGS ====================
     isDatabaseEmpty() {
@@ -348,6 +360,33 @@ class DonorDatabase {
             signatory_title: map.signatory_title ?? BLANK_ORG_SETTINGS.signatory_title,
             thank_you_template: map.thank_you_template ?? BLANK_ORG_SETTINGS.thank_you_template,
             tax_statement_boilerplate: map.tax_statement_boilerplate ?? BLANK_ORG_SETTINGS.tax_statement_boilerplate,
+            document_header_template: map.document_header_template ?? BLANK_ORG_SETTINGS.document_header_template,
+            tax_statement_body_template: map.tax_statement_body_template ?? BLANK_ORG_SETTINGS.tax_statement_body_template,
+            tax_statement_footer_template: map.tax_statement_footer_template ?? BLANK_ORG_SETTINGS.tax_statement_footer_template,
+            tax_statement_table_font_size: Number.isFinite(Number(map.tax_statement_table_font_size))
+                ? Number(map.tax_statement_table_font_size)
+                : BLANK_ORG_SETTINGS.tax_statement_table_font_size,
+            tax_statement_table_header_font_size: Number.isFinite(Number(map.tax_statement_table_header_font_size))
+                ? Number(map.tax_statement_table_header_font_size)
+                : BLANK_ORG_SETTINGS.tax_statement_table_header_font_size,
+            document_top_margin_in: Number.isFinite(Number(map.document_top_margin_in))
+                ? Number(map.document_top_margin_in)
+                : BLANK_ORG_SETTINGS.document_top_margin_in,
+            document_bottom_margin_in: Number.isFinite(Number(map.document_bottom_margin_in))
+                ? Number(map.document_bottom_margin_in)
+                : BLANK_ORG_SETTINGS.document_bottom_margin_in,
+            document_header_font_size: Number.isFinite(Number(map.document_header_font_size))
+                ? Number(map.document_header_font_size)
+                : BLANK_ORG_SETTINGS.document_header_font_size,
+            thank_you_body_font_size: Number.isFinite(Number(map.thank_you_body_font_size))
+                ? Number(map.thank_you_body_font_size)
+                : BLANK_ORG_SETTINGS.thank_you_body_font_size,
+            tax_statement_body_font_size: Number.isFinite(Number(map.tax_statement_body_font_size))
+                ? Number(map.tax_statement_body_font_size)
+                : BLANK_ORG_SETTINGS.tax_statement_body_font_size,
+            document_footer_font_size: Number.isFinite(Number(map.document_footer_font_size))
+                ? Number(map.document_footer_font_size)
+                : BLANK_ORG_SETTINGS.document_footer_font_size,
             thank_you_logo_enabled: map.thank_you_logo_enabled === undefined
                 ? BLANK_ORG_SETTINGS.thank_you_logo_enabled
                 : map.thank_you_logo_enabled !== '0',
@@ -389,6 +428,14 @@ class DonorDatabase {
                 : null,
             fiscal_year_start_month: Number(map.fiscal_year_start_month ?? BLANK_ORG_SETTINGS.fiscal_year_start_month),
             currency_symbol: map.currency_symbol ?? BLANK_ORG_SETTINGS.currency_symbol,
+            table_header_theme: map.table_header_theme === 'emerald' ||
+                map.table_header_theme === 'slate-light' ||
+                map.table_header_theme === 'slate-dark' ||
+                map.table_header_theme === 'navy' ||
+                map.table_header_theme === 'teal' ||
+                map.table_header_theme === 'rose'
+                ? map.table_header_theme
+                : BLANK_ORG_SETTINGS.table_header_theme,
             org_initialized: initialized,
         };
     }
@@ -1317,27 +1364,47 @@ class DonorDatabase {
     getReportsBundle(startDate, endDate, referenceYear) {
         const currentYear = referenceYear || Number(endDate.slice(0, 4)) || new Date().getFullYear();
         const priorYear = currentYear - 1;
-        const donationsInPeriod = this.listDonations({ startDate, endDate });
-        const byMethodRows = this.db
-            .prepare(`SELECT payment_method AS method, COALESCE(SUM(amount), 0) AS total, COUNT(id) AS count
-         FROM donations
-         WHERE donation_date BETWEEN ? AND ?
-         GROUP BY payment_method
-         ORDER BY total DESC`)
-            .all(startDate, endDate);
-        const byFundRows = this.db
-            .prepare(`SELECT
-          COALESCE(f.name, 'Unassigned / General') AS fund_name,
-          COALESCE(f.is_restricted, 0) AS is_restricted,
-          COALESCE(f.goal_amount, 0) AS goal_amount,
-          COALESCE(SUM(dn.amount), 0) AS total,
-          COUNT(dn.id) AS count
-         FROM donations dn
-         LEFT JOIN funds f ON f.id = dn.fund_id
-         WHERE dn.donation_date BETWEEN ? AND ?
-         GROUP BY dn.fund_id
-         ORDER BY total DESC`)
-            .all(startDate, endDate);
+        const isInKind = (dn) => {
+            const pm = (dn.payment_method || '').trim().toLowerCase();
+            const dt = (dn.donation_type || '').trim().toLowerCase();
+            const fn = (dn.fund_name || '').trim().toLowerCase();
+            return (pm.includes('in-kind') ||
+                pm.includes('in kind') ||
+                dt.includes('in-kind') ||
+                dt.includes('in kind') ||
+                fn.includes('in-kind') ||
+                fn.includes('in kind') ||
+                Boolean((dn.in_kind_description || '').trim()));
+        };
+        const allDonationsInPeriod = this.listDonations({ startDate, endDate });
+        const donationsInPeriod = allDonationsInPeriod.filter((dn) => !isInKind(dn));
+        const inKindDonationsInPeriod = allDonationsInPeriod.filter((dn) => isInKind(dn));
+        const allFunds = this.listFunds();
+        const fundById = new Map(allFunds.map((f) => [f.id, f]));
+        const methodMap = new Map();
+        const fundMap = new Map();
+        for (const dn of donationsInPeriod) {
+            const m = methodMap.get(dn.payment_method) || {
+                method: dn.payment_method,
+                total: 0,
+                count: 0,
+            };
+            m.total += dn.amount;
+            m.count += 1;
+            methodMap.set(dn.payment_method, m);
+            const fund = dn.fund_id ? fundById.get(dn.fund_id) : undefined;
+            const fKey = dn.fund_id ?? null;
+            const fEntry = fundMap.get(fKey) || {
+                fund_name: fund?.name || 'Unassigned / General',
+                is_restricted: Boolean(fund?.is_restricted),
+                goal_amount: Number(fund?.goal_amount || 0),
+                total: 0,
+                count: 0,
+            };
+            fEntry.total += dn.amount;
+            fEntry.count += 1;
+            fundMap.set(fKey, fEntry);
+        }
         const topDonorRows = this.db
             .prepare(`SELECT
           d.*,
@@ -1425,18 +1492,9 @@ class DonorDatabase {
             startDate,
             endDate,
             donationsInPeriod,
-            donationsByPaymentMethod: byMethodRows.map((r) => ({
-                method: r.method,
-                total: Number(r.total || 0),
-                count: Number(r.count || 0),
-            })),
-            donationsByFund: byFundRows.map((r) => ({
-                fund_name: String(r.fund_name),
-                is_restricted: Boolean(r.is_restricted),
-                total: Number(r.total || 0),
-                count: Number(r.count || 0),
-                goal_amount: Number(r.goal_amount || 0),
-            })),
+            inKindDonationsInPeriod,
+            donationsByPaymentMethod: Array.from(methodMap.values()).sort((a, b) => b.total - a.total),
+            donationsByFund: Array.from(fundMap.values()).sort((a, b) => b.total - a.total),
             topDonorsInPeriod: topDonorRows.map((r) => ({
                 donor_id: Number(r.id),
                 display_name: (0, formatters_1.computeDonorDisplayName)({
@@ -1915,11 +1973,40 @@ class DonorDatabase {
     }
     // ==================== ADMINISTRATOR SECURITY & ZERO-OUT ====================
     static DEFAULT_ADMIN_PASSPHRASE = 'admin';
-    isCustomAdminPassphraseSet() {
+    getAdminSecurityValue(key) {
         const row = this.db
-            .prepare("SELECT value FROM admin_security WHERE key = 'admin_passphrase_hash'")
-            .get();
-        return Boolean(row?.value && row.value.includes(':'));
+            .prepare('SELECT value FROM admin_security WHERE key = ?')
+            .get(key);
+        return row?.value;
+    }
+    upsertAdminSecurityValue(key, value) {
+        this.db
+            .prepare('INSERT INTO admin_security (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+            .run(key, value);
+    }
+    getStoredAdminPassphraseCombined() {
+        const rawHash = this.getAdminSecurityValue('admin_passphrase_hash')?.trim();
+        const rawSalt = this.getAdminSecurityValue('admin_passphrase_salt')?.trim();
+        if (!rawHash)
+            return null;
+        if (rawHash.includes(':')) {
+            const parts = rawHash.split(':');
+            if (parts.length === 2 && parts[0] && parts[1]) {
+                return `${rawSalt || parts[0].trim()}:${parts[1].trim()}`;
+            }
+        }
+        if (rawSalt) {
+            return `${rawSalt}:${rawHash}`;
+        }
+        return null;
+    }
+    isCustomAdminPassphraseSet() {
+        const usingDefault = this.getAdminSecurityValue('admin_using_default');
+        if (usingDefault === '1')
+            return false;
+        if (usingDefault === '0')
+            return true;
+        return Boolean(this.getStoredAdminPassphraseCombined());
     }
     isAdminPassphraseSet() {
         return true;
@@ -1937,22 +2024,29 @@ class DonorDatabase {
     setupAdminPassphrase(passphrase) {
         const clean = (passphrase || '').trim();
         if (clean.length < 4) {
-            throw new Error('Administrator password must be at least 4 characters.');
+            throw new Error('Administrator passphrase must be at least 4 characters long.');
         }
         const hashed = hashPassphrase(clean);
-        this.db
-            .prepare("INSERT INTO admin_security (key, value) VALUES ('admin_passphrase_hash', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
-            .run(hashed);
+        const [salt, hash] = hashed.split(':');
+        this.upsertAdminSecurityValue('admin_passphrase_salt', salt);
+        this.upsertAdminSecurityValue('admin_passphrase_hash', hash);
+        this.upsertAdminSecurityValue('admin_using_default', '0');
+        this.syncAdminUserCredential(hashed);
     }
-    verifyAdminPassphrase(passphrase) {
+    verifyAdminPassphrase(passphrase, actorUsername) {
         const candidate = (passphrase || '').trim();
-        const row = this.db
-            .prepare("SELECT value FROM admin_security WHERE key = 'admin_passphrase_hash'")
-            .get();
-        if (!row?.value) {
+        if (!candidate)
+            return false;
+        if (actorUsername) {
+            const actor = this.authenticateUser(actorUsername, candidate);
+            if (actor && actor.role === 'admin')
+                return true;
+        }
+        const combined = this.getStoredAdminPassphraseCombined();
+        if (!combined) {
             return candidate === DonorDatabase.DEFAULT_ADMIN_PASSPHRASE;
         }
-        return verifyPassphraseHash(candidate, row.value);
+        return verifyPassphraseHash(candidate, combined);
     }
     changeAdminPassphrase(currentPassphrase, newPassphrase) {
         if (!this.verifyAdminPassphrase(currentPassphrase)) {
@@ -1960,20 +2054,22 @@ class DonorDatabase {
         }
         const cleanNew = (newPassphrase || '').trim();
         if (cleanNew.length < 4) {
-            throw new Error('New Administrator password must be at least 4 characters.');
+            throw new Error('New Administrator password must be at least 4 characters long.');
         }
         const hashed = hashPassphrase(cleanNew);
-        this.db
-            .prepare("INSERT INTO admin_security (key, value) VALUES ('admin_passphrase_hash', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
-            .run(hashed);
+        const [salt, hash] = hashed.split(':');
+        this.upsertAdminSecurityValue('admin_passphrase_salt', salt);
+        this.upsertAdminSecurityValue('admin_passphrase_hash', hash);
+        this.upsertAdminSecurityValue('admin_using_default', cleanNew === DonorDatabase.DEFAULT_ADMIN_PASSPHRASE ? '1' : '0');
+        this.syncAdminUserCredential(hashed);
     }
     /**
      * Strictly Admin-only factory reset: completely zeros out all records, funds,
      * auto-increment sequences, and organization identity so the app re-opens
      * as a 100% empty database ready for a new organization or data import.
      */
-    zeroOutForNewOrganization(adminPassphrase, resetAdminPassphrase = false) {
-        if (!this.verifyAdminPassphrase(adminPassphrase)) {
+    zeroOutForNewOrganization(adminPassphrase, resetAdminPassphrase = false, actorUsername) {
+        if (!this.verifyAdminPassphrase(adminPassphrase, actorUsername)) {
             throw new Error('Invalid Administrator passphrase. Zero-out aborted.');
         }
         this.db.exec('BEGIN TRANSACTION');
@@ -1992,7 +2088,9 @@ class DonorDatabase {
         );
       `);
             if (resetAdminPassphrase) {
-                this.db.exec("DELETE FROM admin_security WHERE key = 'admin_passphrase_hash';");
+                this.db.exec("DELETE FROM admin_security WHERE key IN ('admin_passphrase_hash', 'admin_passphrase_salt', 'admin_using_default');");
+                const defaultHashed = hashPassphrase(DonorDatabase.DEFAULT_ADMIN_PASSPHRASE);
+                this.syncAdminUserCredential(defaultHashed);
             }
             this.db.exec('COMMIT');
         }
@@ -2009,8 +2107,8 @@ class DonorDatabase {
      * Strictly Admin-only partial zero-out: clears all donor and donation records
      * while leaving Community Directory, Grantors, Grants, Funds, and Org Settings intact.
      */
-    zeroOutDonorData(adminPassphrase) {
-        if (!this.verifyAdminPassphrase(adminPassphrase)) {
+    zeroOutDonorData(adminPassphrase, actorUsername, skipPassphraseCheck = false) {
+        if (!skipPassphraseCheck && !this.verifyAdminPassphrase(adminPassphrase, actorUsername)) {
             throw new Error('Invalid Administrator passphrase. Zero-out aborted.');
         }
         const before = this.getRecordCounts();
@@ -2040,8 +2138,8 @@ class DonorDatabase {
      * Strictly Admin-only partial zero-out: clears all Community Directory contacts
      * while leaving Donors, Donations, Grantors, Grants, Funds, and Org Settings intact.
      */
-    zeroOutCommunityData(adminPassphrase) {
-        if (!this.verifyAdminPassphrase(adminPassphrase)) {
+    zeroOutCommunityData(adminPassphrase, actorUsername, skipPassphraseCheck = false) {
+        if (!skipPassphraseCheck && !this.verifyAdminPassphrase(adminPassphrase, actorUsername)) {
             throw new Error('Invalid Administrator passphrase. Zero-out aborted.');
         }
         const before = this.getRecordCounts();
@@ -2377,8 +2475,8 @@ class DonorDatabase {
         };
         return JSON.stringify(payload, null, 2);
     }
-    overwriteFromJsonArchive(jsonString, adminPassphrase) {
-        if (!this.verifyAdminPassphrase(adminPassphrase)) {
+    overwriteFromJsonArchive(jsonString, adminPassphrase, actorUsername, skipPassphraseCheck = false) {
+        if (!skipPassphraseCheck && !this.verifyAdminPassphrase(adminPassphrase, actorUsername)) {
             throw new Error('Invalid Administrator passphrase. JSON overwrite aborted.');
         }
         const parsed = JSON.parse(jsonString);
@@ -2638,202 +2736,202 @@ class DonorDatabase {
             communityContacts: q('community_contacts'),
         };
     }
-    // ==================== USER AUTHENTICATION & SESSIONS ====================
+    // ==================== USER ACCOUNTS, ROLE-BASED ACCESS & SESSIONS (SQLite) ====================
     normalizeUsername(username) {
         return (username || '').trim().toLowerCase();
     }
-    validateUsername(username) {
-        const clean = this.normalizeUsername(username);
-        if (clean.length < 3) {
-            throw new Error('Username must be at least 3 characters.');
-        }
-        if (!/^[a-z0-9._-]+$/.test(clean)) {
-            throw new Error('Username may only contain letters, numbers, dots, underscores, and hyphens.');
-        }
-        return clean;
-    }
-    validateUserPassword(password) {
-        if (!password || password.length < 6) {
-            throw new Error('Password must be at least 6 characters.');
-        }
-        return password;
-    }
     mapUserRow(row) {
         return {
-            id: Number(row.id),
             username: String(row.username),
-            display_name: String(row.display_name || ''),
-            email: String(row.email || ''),
-            role: row.role === 'admin' ? 'admin' : 'staff',
-            is_active: Boolean(row.is_active),
+            display_name: String(row.display_name || row.username),
+            role: row.role === 'admin' ? 'admin' : 'user',
+            active: Boolean(row.is_active),
             created_at: String(row.created_at || ''),
             updated_at: String(row.updated_at || ''),
-            last_login_at: String(row.last_login_at || ''),
         };
     }
     hashSessionToken(token) {
         return node_crypto_1.default.createHash('sha256').update(token).digest('hex');
     }
-    hasAnyUsers() {
-        const row = this.db.prepare('SELECT COUNT(*) AS c FROM users').get();
-        return Number(row?.c || 0) > 0;
+    ensureDefaultAdminUser() {
+        const countRow = this.db.prepare('SELECT COUNT(*) AS c FROM users').get();
+        if (Number(countRow?.c || 0) > 0)
+            return;
+        const inherited = this.getStoredAdminPassphraseCombined();
+        const passwordHash = inherited || hashPassphrase(DonorDatabase.DEFAULT_ADMIN_PASSPHRASE);
+        this.db
+            .prepare(`INSERT INTO users (username, display_name, email, role, password_hash, is_active)
+         VALUES ('admin', 'Administrator', '', 'admin', ?, 1)`)
+            .run(passwordHash);
     }
-    createInitialAdmin(input) {
-        if (this.hasAnyUsers()) {
-            throw new Error('Initial administrator account has already been created.');
+    syncAdminUserCredential(passwordHash) {
+        const existing = this.db
+            .prepare("SELECT id FROM users WHERE username = 'admin'")
+            .get();
+        if (existing?.id) {
+            this.db
+                .prepare("UPDATE users SET password_hash = ?, role = 'admin', is_active = 1, updated_at = datetime('now') WHERE id = ?")
+                .run(passwordHash, existing.id);
         }
-        return this.createUser({
-            username: input.username,
-            password: input.password,
-            display_name: input.display_name || 'Administrator',
-            email: input.email || '',
-            role: 'admin',
-        });
+        else {
+            this.db
+                .prepare(`INSERT INTO users (username, display_name, email, role, password_hash, is_active)
+           VALUES ('admin', 'Administrator', '', 'admin', ?, 1)`)
+                .run(passwordHash);
+        }
     }
     listUsers() {
         const rows = this.db
-            .prepare(`SELECT id, username, display_name, email, role, is_active, last_login_at, created_at, updated_at
+            .prepare(`SELECT id, username, display_name, role, is_active, created_at, updated_at
          FROM users
-         ORDER BY CASE WHEN role = 'admin' THEN 0 ELSE 1 END, username ASC`)
+         ORDER BY CASE WHEN username = 'admin' THEN 0 WHEN role = 'admin' THEN 1 ELSE 2 END, username ASC`)
             .all();
         return rows.map((r) => this.mapUserRow(r));
     }
-    getUserById(id) {
+    getUserByUsername(username) {
+        const norm = this.normalizeUsername(username);
+        if (!norm)
+            return null;
         const row = this.db
-            .prepare(`SELECT id, username, display_name, email, role, is_active, last_login_at, created_at, updated_at
-         FROM users WHERE id = ?`)
-            .get(id);
+            .prepare(`SELECT id, username, display_name, role, is_active, created_at, updated_at
+         FROM users WHERE username = ?`)
+            .get(norm);
         return row ? this.mapUserRow(row) : null;
     }
     createUser(input) {
-        const username = this.validateUsername(input.username);
-        const password = this.validateUserPassword(input.password);
-        const role = input.role === 'admin' ? 'admin' : 'staff';
-        const displayName = (input.display_name || '').trim() || username;
-        const email = (input.email || '').trim();
+        const username = this.normalizeUsername(input.username);
+        if (!/^[a-z0-9._-]{2,32}$/.test(username)) {
+            throw new Error('Username must be 2-32 characters (letters, numbers, ., _, -).');
+        }
         const existing = this.db
             .prepare('SELECT id FROM users WHERE username = ?')
             .get(username);
         if (existing?.id) {
-            throw new Error(`Username "${username}" is already taken.`);
+            throw new Error(`User "${username}" already exists.`);
         }
-        const passwordHash = hashPassphrase(password);
-        const res = this.db
+        const displayName = (input.display_name || '').trim() || username;
+        const cleanPass = (input.password || '').trim();
+        if (cleanPass.length < 4) {
+            throw new Error('Password must be at least 4 characters long.');
+        }
+        const role = input.role === 'admin' ? 'admin' : 'user';
+        const passwordHash = hashPassphrase(cleanPass);
+        this.db
             .prepare(`INSERT INTO users (username, display_name, email, role, password_hash, is_active)
-         VALUES (?, ?, ?, ?, ?, 1)`)
-            .run(username, displayName, email, role, passwordHash);
-        const created = this.getUserById(Number(res.lastInsertRowid));
+         VALUES (?, ?, '', ?, ?, 1)`)
+            .run(username, displayName, role, passwordHash);
+        const created = this.getUserByUsername(username);
         if (!created) {
             throw new Error('Failed to create user.');
         }
         return created;
     }
-    updateUser(id, input, actingUserId) {
-        const existing = this.getUserById(id);
-        if (!existing) {
-            throw new Error('User not found.');
+    updateUser(username, updates) {
+        const norm = this.normalizeUsername(username);
+        const row = this.db
+            .prepare(`SELECT id, username, display_name, role, password_hash, is_active
+         FROM users WHERE username = ?`)
+            .get(norm);
+        if (!row) {
+            throw new Error(`User "${username}" not found.`);
         }
-        const nextRole = input.role !== undefined ? (input.role === 'admin' ? 'admin' : 'staff') : existing.role;
-        const nextActive = input.is_active !== undefined ? Boolean(input.is_active) : existing.is_active;
-        if (actingUserId !== undefined && actingUserId === id) {
-            if (!nextActive) {
-                throw new Error('You cannot deactivate your own account.');
-            }
-            if (existing.role === 'admin' && nextRole !== 'admin') {
-                throw new Error('You cannot remove your own administrator role.');
-            }
-        }
-        // Ensure at least one active admin remains
-        if (existing.role === 'admin' && existing.is_active && (nextRole !== 'admin' || !nextActive)) {
-            const row = this.db
+        const userId = Number(row.id);
+        const currRole = row.role === 'admin' ? 'admin' : 'user';
+        const currActive = Boolean(row.is_active);
+        const nextRole = updates.role !== undefined ? (updates.role === 'admin' ? 'admin' : 'user') : currRole;
+        const nextActive = updates.active !== undefined ? Boolean(updates.active) : currActive;
+        if (currRole === 'admin' && currActive && (nextRole !== 'admin' || !nextActive)) {
+            const countRow = this.db
                 .prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'admin' AND is_active = 1 AND id != ?")
-                .get(id);
-            if (Number(row?.c || 0) === 0) {
-                throw new Error('At least one active administrator account is required.');
+                .get(userId);
+            if (Number(countRow?.c || 0) === 0) {
+                throw new Error('Cannot remove or deactivate the last active administrator.');
             }
         }
-        const displayName = input.display_name !== undefined
-            ? input.display_name.trim() || existing.username
-            : existing.display_name;
-        const email = input.email !== undefined ? input.email.trim() : existing.email;
+        let nextPasswordHash = String(row.password_hash);
+        if (updates.password !== undefined && updates.password.trim().length > 0) {
+            const cleanPass = updates.password.trim();
+            if (cleanPass.length < 4) {
+                throw new Error('Password must be at least 4 characters long.');
+            }
+            nextPasswordHash = hashPassphrase(cleanPass);
+            if (norm === 'admin') {
+                const [salt, hash] = nextPasswordHash.split(':');
+                this.upsertAdminSecurityValue('admin_passphrase_salt', salt);
+                this.upsertAdminSecurityValue('admin_passphrase_hash', hash);
+                this.upsertAdminSecurityValue('admin_using_default', cleanPass === DonorDatabase.DEFAULT_ADMIN_PASSPHRASE ? '1' : '0');
+            }
+        }
+        const displayName = updates.display_name !== undefined
+            ? updates.display_name.trim() || norm
+            : String(row.display_name || norm);
         this.db
             .prepare(`UPDATE users
-         SET display_name = ?, email = ?, role = ?, is_active = ?, updated_at = datetime('now')
+         SET display_name = ?, role = ?, password_hash = ?, is_active = ?, updated_at = datetime('now')
          WHERE id = ?`)
-            .run(displayName, email, nextRole, nextActive ? 1 : 0, id);
+            .run(displayName, nextRole, nextPasswordHash, nextActive ? 1 : 0, userId);
         if (!nextActive) {
-            this.deleteUserSessions(id);
+            this.db.prepare('DELETE FROM user_sessions WHERE user_id = ?').run(userId);
         }
-        return this.getUserById(id);
+        return this.getUserByUsername(norm);
     }
-    resetUserPassword(id, newPassword) {
-        const existing = this.getUserById(id);
-        if (!existing) {
-            throw new Error('User not found.');
-        }
-        const clean = this.validateUserPassword(newPassword);
-        const passwordHash = hashPassphrase(clean);
-        this.db
-            .prepare("UPDATE users SET password_hash = ?, updated_at = datetime('now') WHERE id = ?")
-            .run(passwordHash, id);
-        this.deleteUserSessions(id);
-    }
-    changeOwnPassword(userId, currentPassword, newPassword) {
+    changeOwnPassword(username, currentPassword, newPassword) {
+        const norm = this.normalizeUsername(username);
         const row = this.db
-            .prepare('SELECT id, password_hash FROM users WHERE id = ?')
-            .get(userId);
-        if (!row) {
-            throw new Error('User not found.');
+            .prepare('SELECT id, password_hash, is_active FROM users WHERE username = ?')
+            .get(norm);
+        if (!row || !row.is_active) {
+            throw new Error('User not found or inactive.');
         }
-        if (!verifyPassphraseHash(currentPassword || '', row.password_hash)) {
+        if (!verifyPassphraseHash((currentPassword || '').trim(), row.password_hash)) {
             throw new Error('Current password is incorrect.');
         }
-        const clean = this.validateUserPassword(newPassword);
-        const nextHash = hashPassphrase(clean);
-        this.db
-            .prepare("UPDATE users SET password_hash = ?, updated_at = datetime('now') WHERE id = ?")
-            .run(nextHash, userId);
+        this.updateUser(norm, { password: newPassword });
     }
-    deleteUser(id, actingUserId) {
-        const existing = this.getUserById(id);
-        if (!existing) {
-            throw new Error('User not found.');
-        }
-        if (actingUserId !== undefined && actingUserId === id) {
-            throw new Error('You cannot delete your own account.');
-        }
-        if (existing.role === 'admin' && existing.is_active) {
-            const row = this.db
+    deleteUser(username) {
+        const norm = this.normalizeUsername(username);
+        const row = this.db
+            .prepare('SELECT id, role, is_active FROM users WHERE username = ?')
+            .get(norm);
+        if (!row)
+            return;
+        if (row.role === 'admin' && Boolean(row.is_active)) {
+            const countRow = this.db
                 .prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'admin' AND is_active = 1 AND id != ?")
-                .get(id);
-            if (Number(row?.c || 0) === 0) {
-                throw new Error('Cannot delete the last active administrator account.');
+                .get(row.id);
+            if (Number(countRow?.c || 0) === 0) {
+                throw new Error('Cannot delete the last active administrator.');
             }
         }
-        this.db.prepare('DELETE FROM users WHERE id = ?').run(id);
+        this.db.prepare('DELETE FROM users WHERE id = ?').run(row.id);
     }
     authenticateUser(username, password) {
-        const cleanUsername = this.normalizeUsername(username);
-        if (!cleanUsername || !password)
+        const norm = this.normalizeUsername(username);
+        const cleanPass = (password || '').trim();
+        if (!norm || !cleanPass)
             return null;
         const row = this.db
-            .prepare(`SELECT id, username, display_name, email, role, password_hash, is_active, last_login_at, created_at, updated_at
+            .prepare(`SELECT id, username, display_name, role, password_hash, is_active, created_at, updated_at
          FROM users WHERE username = ?`)
-            .get(cleanUsername);
-        if (!row)
+            .get(norm);
+        if (!row || !Boolean(row.is_active))
             return null;
-        if (!Boolean(row.is_active)) {
-            throw new Error('This user account is inactive. Please contact an administrator.');
-        }
-        if (!verifyPassphraseHash(password, String(row.password_hash))) {
+        if (!verifyPassphraseHash(cleanPass, String(row.password_hash))) {
             return null;
         }
         this.db
             .prepare("UPDATE users SET last_login_at = datetime('now') WHERE id = ?")
             .run(Number(row.id));
-        return this.getUserById(Number(row.id));
+        return this.mapUserRow(row);
     }
-    createSession(userId, ttlDays = 7) {
+    createSession(username, ttlDays = 7) {
+        const norm = this.normalizeUsername(username);
+        const row = this.db
+            .prepare('SELECT id FROM users WHERE username = ?')
+            .get(norm);
+        if (!row) {
+            throw new Error('User not found.');
+        }
         this.db.prepare("DELETE FROM user_sessions WHERE expires_at <= datetime('now')").run();
         const token = node_crypto_1.default.randomBytes(32).toString('hex');
         const tokenHash = this.hashSessionToken(token);
@@ -2843,7 +2941,7 @@ class DonorDatabase {
             .slice(0, 19);
         this.db
             .prepare('INSERT INTO user_sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
-            .run(tokenHash, userId, expiresAt);
+            .run(tokenHash, row.id, expiresAt);
         return { token, expiresAt };
     }
     getSessionUser(token) {
@@ -2851,7 +2949,7 @@ class DonorDatabase {
             return null;
         const tokenHash = this.hashSessionToken(token);
         const row = this.db
-            .prepare(`SELECT u.id, u.username, u.display_name, u.email, u.role, u.is_active, u.last_login_at, u.created_at, u.updated_at, s.expires_at
+            .prepare(`SELECT u.id, u.username, u.display_name, u.role, u.is_active, u.created_at, u.updated_at, s.expires_at
          FROM user_sessions s
          JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = ?`)
@@ -2871,8 +2969,14 @@ class DonorDatabase {
         const tokenHash = this.hashSessionToken(token);
         this.db.prepare('DELETE FROM user_sessions WHERE token_hash = ?').run(tokenHash);
     }
-    deleteUserSessions(userId) {
-        this.db.prepare('DELETE FROM user_sessions WHERE user_id = ?').run(userId);
+    deleteUserSessions(username) {
+        const norm = this.normalizeUsername(username);
+        const row = this.db
+            .prepare('SELECT id FROM users WHERE username = ?')
+            .get(norm);
+        if (row) {
+            this.db.prepare('DELETE FROM user_sessions WHERE user_id = ?').run(row.id);
+        }
     }
 }
 exports.DonorDatabase = DonorDatabase;
