@@ -17,6 +17,7 @@ import {
   ZoomOut,
   Building2,
   LogOut,
+  KeyRound,
   Sun,
   Moon,
 } from 'lucide-react';
@@ -48,6 +49,7 @@ import type {
 import { toCsvString } from '../shared/formatters';
 import { api, AppInfo } from './api';
 import { Modal, ToastMessage, ToastStack } from './components/ui';
+import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { ImportCenterModal } from './components/ImportCenterModal';
 import { WelcomeOnboardingView } from './views/WelcomeOnboardingView';
 import { LoginView } from './views/LoginView';
@@ -115,6 +117,8 @@ const fallbackOrg: OrgSettings = {
 };
 
 export const App: React.FC = () => {
+  const [authChecked, setAuthChecked] = useState(false);
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const [initialLoaded, setInitialLoaded] = useState(false);
   const [currentUser, setCurrentUser] = useState<AppUser | null>(null);
   const [view, setView] = useState<AppView>('dashboard');
@@ -225,12 +229,39 @@ export const App: React.FC = () => {
   }, [notify]);
 
   useEffect(() => {
+    let active = true;
+    Promise.all([api.getCurrentUser(), api.getAdminStatus()])
+      .then(([userData, adminData]) => {
+        if (!active) return;
+        setCurrentUser(userData);
+        setAdminStatus(adminData);
+        setAuthChecked(true);
+      })
+      .catch(() => {
+        if (!active) return;
+        setCurrentUser(null);
+        setAuthChecked(true);
+      });
+
+    const unsubUnauth = api.onUnauthorized(() => {
+      setCurrentUser(null);
+      setInitialLoaded(false);
+    });
+
+    return () => {
+      active = false;
+      unsubUnauth();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!currentUser) return;
     refreshAll();
     const unsubDb = api.onDatabaseChanged(() => {
       refreshAll();
     });
     return unsubDb;
-  }, [refreshAll]);
+  }, [currentUser, refreshAll]);
 
   useEffect(() => {
     api.getZoomFactor().then(setZoomFactor).catch(() => { });
@@ -861,10 +892,10 @@ export const App: React.FC = () => {
     });
   };
 
-  if (!initialLoaded) {
+  if (!authChecked) {
     return (
       <div className="h-screen w-screen flex items-center justify-center bg-slate-50 text-slate-500 text-sm">
-        Opening DonorBuilder database...
+        Checking authentication...
       </div>
     );
   }
@@ -875,8 +906,8 @@ export const App: React.FC = () => {
         <LoginView
           adminStatus={adminStatus}
           onLoginSuccess={(user) => {
+            setInitialLoaded(false);
             setCurrentUser(user);
-            refreshAll();
           }}
         />
         <ToastStack
@@ -884,6 +915,14 @@ export const App: React.FC = () => {
           onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
         />
       </>
+    );
+  }
+
+  if (!initialLoaded) {
+    return (
+      <div className="h-screen w-screen flex items-center justify-center bg-slate-50 text-slate-500 text-sm">
+        Opening DonorBuilder database...
+      </div>
     );
   }
 
@@ -1141,20 +1180,32 @@ export const App: React.FC = () => {
                 </span>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={async () => {
-                await api.logout();
-                setCurrentUser(null);
-                setAdminSettingsAuthorized(false);
-                setView('dashboard');
-              }}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-medium shrink-0"
-              title="Sign Out"
-            >
-              <LogOut className="w-3 h-3" />
-              Sign Out
-            </button>
+            <div className="inline-flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => setChangePasswordOpen(true)}
+                className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
+                title="Change Password"
+                aria-label="Change Password"
+              >
+                <KeyRound className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await api.logout();
+                  setCurrentUser(null);
+                  setInitialLoaded(false);
+                  setAdminSettingsAuthorized(false);
+                  setView('dashboard');
+                }}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-medium"
+                title="Sign Out"
+              >
+                <LogOut className="w-3 h-3" />
+                Sign Out
+              </button>
+            </div>
           </div>
           <div className="text-[11px] text-slate-400 flex items-center justify-between">
             <span className="truncate">{org.org_name || 'Unconfigured Org'}</span>
@@ -1631,8 +1682,8 @@ export const App: React.FC = () => {
       {/* About & Shortcuts Modal */}
       <Modal
         open={aboutOpen}
-        title="About DonorBuilder — Donation & Grant Management"
-        subtitle="Desktop software for Linux and Windows"
+        title="About DonorBuilder Web — Donation & Grant Management"
+        subtitle="Client-server web application (Express + SQLite)"
         maxWidthClass="max-w-lg"
         onClose={() => setAboutOpen(false)}
       >
@@ -1644,9 +1695,9 @@ export const App: React.FC = () => {
               className="w-10 h-10 rounded-xl shadow-xs shrink-0"
             />
             <p>
-              <strong>DonorBuilder</strong> provides 100% offline, self-contained stewardship tracking
-              for non-profit organizations — powered by an embedded Chromium GUI and built-in SQLite
-              database with zero reliance on external web browsers or cloud servers.
+              <strong>DonorBuilder Web</strong> provides self-hosted, local-network stewardship
+              tracking for non-profit organizations — powered by an Express API server, React UI,
+              and built-in SQLite database with zero reliance on external cloud servers.
             </p>
           </div>
           <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200 space-y-1.5">
@@ -1662,7 +1713,7 @@ export const App: React.FC = () => {
           </div>
           {appInfo && (
             <div className="text-[11px] text-slate-400">
-              Version {appInfo.version} • Electron {appInfo.electronVersion} • Database:{' '}
+              Version {appInfo.version} • Node {appInfo.nodeVersion} • Database:{' '}
               {appInfo.dbPath}
             </div>
           )}
@@ -1672,6 +1723,18 @@ export const App: React.FC = () => {
       <ToastStack
         toasts={toasts}
         onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
+      />
+
+      <ChangePasswordModal
+        open={changePasswordOpen}
+        username={currentUser.username}
+        onClose={() => setChangePasswordOpen(false)}
+        onSuccess={async () => {
+          setChangePasswordOpen(false);
+          const st = await api.getAdminStatus();
+          setAdminStatus(st);
+          notify('success', 'Password updated successfully');
+        }}
       />
     </div>
   );

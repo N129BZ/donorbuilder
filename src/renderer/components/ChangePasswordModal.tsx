@@ -33,8 +33,8 @@ export const ChangePasswordModal: React.FC<{
     e.preventDefault();
     setError('');
 
-    if (newPassword.length < 6) {
-      setError('New password must be at least 6 characters.');
+    if (newPassword.trim().length < 4) {
+      setError('New password must be at least 4 characters long.');
       return;
     }
     if (newPassword !== confirmPassword) {
