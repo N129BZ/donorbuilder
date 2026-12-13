@@ -23,7 +23,7 @@ import type {
   PreferredContact,
 } from '../../shared/types';
 import { formatCurrency, formatDateDisplay } from '../../shared/formatters';
-import { ConfirmModal, inputCls, labelCls, Modal, ThankYouBadge } from '../components/ui';
+import { ConfirmModal, getTableHeaderClass, inputCls, labelCls, Modal, SortIndicator, ThankYouBadge } from '../components/ui';
 
 export const emptyDonorInput: DonorInput = {
   donor_type: 'Individual',
@@ -545,6 +545,18 @@ export const DonorsView: React.FC<{
   const [formOpen, setFormOpen] = useState(false);
   const [viewingDonor, setViewingDonor] = useState<Donor | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Donor | null>(null);
+  type DonorSortKey = 'name' | 'contact' | 'tier' | 'ytd' | 'lifetime' | 'last_gift';
+  const [sortKey, setSortKey] = useState<DonorSortKey>('name');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+
+  const toggleSort = (key: DonorSortKey) => {
+    if (sortKey === key) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      setSortDir(key === 'ytd' || key === 'lifetime' || key === 'last_gift' ? 'desc' : 'asc');
+    }
+  };
 
   const sym = org.currency_symbol || '$';
 
@@ -553,23 +565,38 @@ export const DonorsView: React.FC<{
     if (tierFilter !== 'All' && d.donor_tier !== tierFilter) return false;
     if (statusFilter !== 'All' && d.status !== statusFilter) return false;
     if (search.trim()) {
-      const q = search.toLowerCase();
-      const hay = [
-        d.display_name,
+      const q = search.trim().toLowerCase();
+      const candidates = [
         d.first_name,
         d.last_name,
         d.organization_name,
-        d.email,
-        d.phone,
-        d.city,
-        d.state,
-        d.tags,
+        d.display_name,
       ]
-        .join(' ')
-        .toLowerCase();
-      if (!hay.includes(q)) return false;
+        .filter(Boolean)
+        .map((val) => val.trim().toLowerCase());
+      if (!candidates.some((val) => val.startsWith(q))) return false;
     }
     return true;
+  });
+
+  const sorted = [...filtered].sort((a, b) => {
+    let cmp = 0;
+    if (sortKey === 'name') {
+      cmp = (a.display_name || '').localeCompare(b.display_name || '');
+    } else if (sortKey === 'contact') {
+      const ca = [a.city, a.state, a.email, a.phone].filter(Boolean).join(' ');
+      const cb = [b.city, b.state, b.email, b.phone].filter(Boolean).join(' ');
+      cmp = ca.localeCompare(cb);
+    } else if (sortKey === 'tier') {
+      cmp = `${a.donor_tier} ${a.donor_type}`.localeCompare(`${b.donor_tier} ${b.donor_type}`);
+    } else if (sortKey === 'ytd') {
+      cmp = (a.ytd_donated || 0) - (b.ytd_donated || 0);
+    } else if (sortKey === 'lifetime') {
+      cmp = (a.total_donated || 0) - (b.total_donated || 0);
+    } else if (sortKey === 'last_gift') {
+      cmp = (a.last_donation_date || '').localeCompare(b.last_donation_date || '');
+    }
+    return sortDir === 'asc' ? cmp : -cmp;
   });
 
   const donorGifts = viewingDonor
@@ -577,8 +604,8 @@ export const DonorsView: React.FC<{
     : [];
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="flex flex-col h-full min-h-0 gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-4 shrink-0">
         <div>
           <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
             <Users className="w-5 h-5 text-emerald-600" />
@@ -604,12 +631,12 @@ export const DonorsView: React.FC<{
       </div>
 
       {/* Filters */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 shrink-0">
         <div className="lg:col-span-2 relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             className={`${inputCls} pl-9`}
-            placeholder="Search name, organization, email, phone, city, tags..."
+            placeholder="Search donor or organization name..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -653,29 +680,83 @@ export const DonorsView: React.FC<{
       </div>
 
       {/* Table */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+      <div className="bg-white rounded-xl border border-slate-200 shadow-xs flex-1 min-h-0 flex flex-col overflow-hidden">
+        <div className="flex-1 overflow-auto">
           <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase">
+            <thead className={getTableHeaderClass(org.table_header_theme, true)}>
               <tr>
-                <th className="px-4 py-3">Donor / Organization</th>
-                <th className="px-4 py-3">Contact &amp; Location</th>
-                <th className="px-4 py-3">Tier / Type</th>
-                <th className="px-4 py-3 text-right">YTD Giving</th>
-                <th className="px-4 py-3 text-right">Lifetime Giving</th>
-                <th className="px-4 py-3">Last Gift</th>
+                <th className="px-4 py-3">
+                  <button
+                    type="button"
+                    onClick={() => toggleSort('name')}
+                    className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase"
+                  >
+                    Donor / Organization
+                    <SortIndicator active={sortKey === 'name'} dir={sortDir} />
+                  </button>
+                </th>
+                <th className="px-4 py-3">
+                  <button
+                    type="button"
+                    onClick={() => toggleSort('contact')}
+                    className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase"
+                  >
+                    Contact &amp; Location
+                    <SortIndicator active={sortKey === 'contact'} dir={sortDir} />
+                  </button>
+                </th>
+                <th className="px-4 py-3">
+                  <button
+                    type="button"
+                    onClick={() => toggleSort('tier')}
+                    className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase"
+                  >
+                    Tier / Type
+                    <SortIndicator active={sortKey === 'tier'} dir={sortDir} />
+                  </button>
+                </th>
+                <th className="px-4 py-3 text-right">
+                  <button
+                    type="button"
+                    onClick={() => toggleSort('ytd')}
+                    className="inline-flex items-center justify-end hover:opacity-80 cursor-pointer select-none uppercase"
+                  >
+                    YTD Giving
+                    <SortIndicator active={sortKey === 'ytd'} dir={sortDir} />
+                  </button>
+                </th>
+                <th className="px-4 py-3 text-right">
+                  <button
+                    type="button"
+                    onClick={() => toggleSort('lifetime')}
+                    className="inline-flex items-center justify-end hover:opacity-80 cursor-pointer select-none uppercase"
+                  >
+                    Lifetime Giving
+                    <SortIndicator active={sortKey === 'lifetime'} dir={sortDir} />
+                  </button>
+                </th>
+                <th className="px-4 py-3">
+                  <button
+                    type="button"
+                    onClick={() => toggleSort('last_gift')}
+                    className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase"
+                  >
+                    Last Gift
+                    <SortIndicator active={sortKey === 'last_gift'} dir={sortDir} />
+                  </button>
+                </th>
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filtered.length === 0 ? (
+              {sorted.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-4 py-10 text-center text-slate-400 text-sm">
                     No donors match the current search filters.
                   </td>
                 </tr>
               ) : (
-                filtered.map((d) => (
+                sorted.map((d) => (
                   <tr key={d.id} className="hover:bg-slate-50/80 transition">
                     <td className="px-4 py-3">
                       <button
@@ -801,8 +882,9 @@ export const DonorsView: React.FC<{
         {viewingDonor && (
           <div className="space-y-5">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-2 text-xs">
-                <p className="font-bold uppercase text-slate-500">Contact Details</p>
+              <div className="bg-slate-50 rounded-xl p-4 border border-slate-200 flex flex-col text-xs">
+                <div className="space-y-2">
+                  <p className="font-bold uppercase text-slate-500">Contact Details</p>
                 {viewingDonor.email && (
                   <div className="flex items-center gap-2 text-slate-700">
                     <Mail className="w-3.5 h-3.5 text-slate-400" />
@@ -829,18 +911,36 @@ export const DonorsView: React.FC<{
                     </div>
                   </div>
                 )}
+                </div>
+                <div className="pt-3 mt-auto">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const donorToEdit = viewingDonor;
+                      setViewingDonor(null);
+                      setEditingDonor(donorToEdit);
+                      setFormOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    Edit Donor Information
+                  </button>
+                </div>
               </div>
 
-              <div className="bg-emerald-50/60 rounded-xl p-4 border border-emerald-200 space-y-1">
-                <p className="text-xs font-bold uppercase text-emerald-800">Giving Summary</p>
-                <p className="text-2xl font-bold text-emerald-950">
-                  {formatCurrency(viewingDonor.total_donated, sym)}
-                </p>
-                <p className="text-xs text-emerald-800">
-                  {viewingDonor.donation_count || 0} lifetime gifts • YTD:{' '}
-                  {formatCurrency(viewingDonor.ytd_donated, sym)}
-                </p>
-                <div className="pt-2">
+              <div className="bg-emerald-50/60 rounded-xl p-4 border border-emerald-200 flex flex-col">
+                <div className="space-y-1">
+                  <p className="text-xs font-bold uppercase text-emerald-800">Giving Summary</p>
+                  <p className="text-2xl font-bold text-emerald-950">
+                    {formatCurrency(viewingDonor.total_donated, sym)}
+                  </p>
+                  <p className="text-xs text-emerald-800">
+                    {viewingDonor.donation_count || 0} lifetime gifts • YTD:{' '}
+                    {formatCurrency(viewingDonor.ytd_donated, sym)}
+                  </p>
+                </div>
+                <div className="pt-3 mt-auto">
                   <button
                     type="button"
                     onClick={() => {

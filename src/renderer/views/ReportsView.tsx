@@ -19,22 +19,26 @@ import {
   toCsvString,
 } from '../../shared/formatters';
 import { api } from '../api';
-import { GrantStatusBadge, inputCls, labelCls } from '../components/ui';
+import { LetterDocumentLayout } from '../components/LetterDocumentLayout';
+import { getTableHeaderClass, GrantStatusBadge, inputCls, labelCls, SortIndicator } from '../components/ui';
 
 type ReportTab =
   | 'financial'
+  | 'in-kind'
   | 'top-donors'
-  | 'retention'
+  | 'lybunt'
+  | 'sybunt'
   | 'grants'
   | 'tax-statements';
 
 export const ReportsView: React.FC<{
   donors: Donor[];
   org: OrgSettings;
+  isAdmin?: boolean;
   onExportPdf: (filename: string) => Promise<void>;
   onPrint: () => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', msg: string) => void;
-}> = ({ donors, org, onExportPdf, onPrint, onNotify }) => {
+}> = ({ donors, org, isAdmin = false, onExportPdf, onPrint, onNotify }) => {
   const currentYear = new Date().getFullYear();
   const [activeTab, setActiveTab] = useState<ReportTab>('financial');
   const [startDate, setStartDate] = useState(`${currentYear}-01-01`);
@@ -45,6 +49,63 @@ export const ReportsView: React.FC<{
   const [bundle, setBundle] = useState<ReportsBundle | null>(null);
   const [taxStatements, setTaxStatements] = useState<AnnualTaxStatement[]>([]);
   const [loading, setLoading] = useState(false);
+  const [tableSort, setTableSort] = useState<Record<string, { key: string; dir: 'asc' | 'desc' }>>({});
+
+  const toggleTableSort = (tableId: string, key: string, defaultDir: 'asc' | 'desc' = 'asc') => {
+    setTableSort((prev) => {
+      const curr = prev[tableId];
+      if (curr && curr.key === key) {
+        return { ...prev, [tableId]: { key, dir: curr.dir === 'asc' ? 'desc' : 'asc' } };
+      }
+      return { ...prev, [tableId]: { key, dir: defaultDir } };
+    });
+  };
+
+  const sortRows = <T,>(
+    tableId: string,
+    rows: T[],
+    accessors: Record<string, (row: T) => string | number>
+  ): T[] => {
+    const cfg = tableSort[tableId];
+    if (!cfg || !accessors[cfg.key]) return rows;
+    const getVal = accessors[cfg.key];
+    return [...rows].sort((a, b) => {
+      const va = getVal(a);
+      const vb = getVal(b);
+      const cmp =
+        typeof va === 'number' && typeof vb === 'number'
+          ? va - vb
+          : String(va ?? '').localeCompare(String(vb ?? ''));
+      return cfg.dir === 'asc' ? cmp : -cmp;
+    });
+  };
+
+  const renderSortTh = (
+    tableId: string,
+    key: string,
+    label: string,
+    align: 'left' | 'center' | 'right' = 'left',
+    defaultDir: 'asc' | 'desc' = 'asc'
+  ) => {
+    const cfg = tableSort[tableId];
+    const active = cfg?.key === key;
+    const alignCls =
+      align === 'right' ? 'text-right' : align === 'center' ? 'text-center' : 'text-left';
+    const flexAlign =
+      align === 'right' ? 'justify-end' : align === 'center' ? 'justify-center' : '';
+    return (
+      <th className={`px-3 py-2 ${alignCls}`}>
+        <button
+          type="button"
+          onClick={() => toggleTableSort(tableId, key, defaultDir)}
+          className={`inline-flex items-center ${flexAlign} hover:opacity-80 cursor-pointer select-none uppercase`}
+        >
+          {label}
+          <SortIndicator active={active} dir={cfg?.dir || defaultDir} />
+        </button>
+      </th>
+    );
+  };
 
   const sym = org.currency_symbol || '$';
 
@@ -119,6 +180,28 @@ export const ReportsView: React.FC<{
           d.thank_you_status,
         ])
       );
+    } else if (activeTab === 'in-kind') {
+      filename = `In-Kind-Giving-${startDate}-to-${endDate}.csv`;
+      csv = toCsvString(
+        [
+          'Receipt #',
+          'Date',
+          'Donor',
+          'Fund',
+          'Item / Service Description',
+          'Estimated Value',
+          'Thank-You Status',
+        ],
+        (bundle.inKindDonationsInPeriod || []).map((d) => [
+          d.receipt_number,
+          d.donation_date,
+          d.donor_display_name,
+          d.fund_name,
+          d.in_kind_description,
+          isUnvaluedInKindDonation(d) ? 'Unvalued' : d.amount,
+          d.thank_you_status,
+        ])
+      );
     } else if (activeTab === 'top-donors') {
       filename = `Top-Donors-${startDate}-to-${endDate}.csv`;
       csv = toCsvString(
@@ -145,11 +228,10 @@ export const ReportsView: React.FC<{
           d.last_gift_date,
         ])
       );
-    } else if (activeTab === 'retention') {
-      filename = `LYBUNT-SYBUNT-Retention-${endDate.slice(0, 4)}.csv`;
+    } else if (activeTab === 'lybunt') {
+      filename = `LYBUNT-Retention-${endDate.slice(0, 4)}.csv`;
       csv = toCsvString(
         [
-          'Segment',
           'Donor',
           'Tier',
           'Email',
@@ -160,32 +242,41 @@ export const ReportsView: React.FC<{
           'Lifetime Total',
           'Last Gift Date',
         ],
+        bundle.lybuntDonors.map((d) => [
+          d.display_name,
+          d.donor_tier,
+          d.email,
+          d.phone,
+          d.city,
+          d.state,
+          d.prior_year_total,
+          d.lifetime_total,
+          d.last_donation_date,
+        ])
+      );
+    } else if (activeTab === 'sybunt') {
+      filename = `SYBUNT-Retention-${endDate.slice(0, 4)}.csv`;
+      csv = toCsvString(
         [
-          ...bundle.lybuntDonors.map((d) => [
-            'LYBUNT',
-            d.display_name,
-            d.donor_tier,
-            d.email,
-            d.phone,
-            d.city,
-            d.state,
-            d.prior_year_total,
-            d.lifetime_total,
-            d.last_donation_date,
-          ]),
-          ...bundle.sybuntDonors.map((d) => [
-            'SYBUNT',
-            d.display_name,
-            d.donor_tier,
-            d.email,
-            d.phone,
-            d.city,
-            d.state,
-            d.prior_year_total,
-            d.lifetime_total,
-            d.last_donation_date,
-          ]),
-        ]
+          'Donor',
+          'Tier',
+          'Email',
+          'Phone',
+          'City',
+          'State',
+          'Lifetime Total',
+          'Last Gift Date',
+        ],
+        bundle.sybuntDonors.map((d) => [
+          d.display_name,
+          d.donor_tier,
+          d.email,
+          d.phone,
+          d.city,
+          d.state,
+          d.lifetime_total,
+          d.last_donation_date,
+        ])
       );
     } else if (activeTab === 'grants') {
       filename = `Grants-Status-Report-${endDate.slice(0, 4)}.csv`;
@@ -238,56 +329,48 @@ export const ReportsView: React.FC<{
             Generate financial giving summaries, donor retention (LYBUNT/SYBUNT), grant pipeline reports, and IRS year-end statements
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleExportActiveCsv}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Export CSV
-          </button>
-          <button
-            type="button"
-            onClick={() => onExportPdf(`DonorBuilder-Report-${activeTab}.pdf`)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
-          >
-            <FileDown className="w-4 h-4" />
-            Save Report PDF
-          </button>
-          <button
-            type="button"
-            onClick={onPrint}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
-          >
-            <Printer className="w-4 h-4" />
-            Print Report
-          </button>
-        </div>
       </div>
 
       {/* Report Selector Tabs & Date Range */}
       <div className="no-print bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-4">
-        <div className="flex flex-wrap gap-1.5 bg-slate-100 p-1 rounded-lg">
-          {[
-            { id: 'financial', label: 'Financial & Fund Summary' },
-            { id: 'top-donors', label: 'Top Donors Ranking' },
-            { id: 'retention', label: 'LYBUNT & SYBUNT Retention' },
-            { id: 'grants', label: 'Grants & Disbursements' },
-            { id: 'tax-statements', label: 'Year-End Tax Statements' },
-          ].map((t) => (
+        <div className="w-full">
+          <div className="text-base font-semibold text-slate-700 mb-2 text-center">
+            Report Types
+          </div>
+          <div className="flex flex-wrap justify-center gap-2">
+            {[
+              { id: 'financial', label: 'Financial & Fund Summary' },
+              { id: 'top-donors', label: 'Top Donors Ranking' },
+              { id: 'lybunt', label: 'LYBUNT Retention' },
+              { id: 'sybunt', label: 'SYBUNT Retention' },
+              { id: 'grants', label: 'Grants & Disbursements' },
+              { id: 'in-kind', label: 'In-Kind Giving' },
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTab(t.id as ReportTab)}
+                className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition shadow-xs ${activeTab === t.id
+                    ? 'bg-emerald-700 text-white ring-2 ring-emerald-300'
+                    : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                  }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex justify-center mt-2">
             <button
-              key={t.id}
               type="button"
-              onClick={() => setActiveTab(t.id as ReportTab)}
-              className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition ${activeTab === t.id
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+              onClick={() => setActiveTab('tax-statements')}
+              className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition shadow-xs ${activeTab === 'tax-statements'
+                  ? 'bg-emerald-700 text-white ring-2 ring-emerald-300'
+                  : 'bg-emerald-600 text-white hover:bg-emerald-700'
                 }`}
             >
-              {t.label}
+              Year-End Tax Statements
             </button>
-          ))}
+          </div>
         </div>
 
         {activeTab === 'tax-statements' ? (
@@ -370,6 +453,35 @@ export const ReportsView: React.FC<{
         )}
       </div>
 
+      <div className="no-print flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={onPrint}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
+        >
+          <Printer className="w-4 h-4" />
+          Print Report
+        </button>
+        <button
+          type="button"
+          onClick={() => onExportPdf(`DonorBuilder-Report-${activeTab}.pdf`)}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+        >
+          <FileDown className="w-4 h-4" />
+          Save Report PDF
+        </button>
+        <button
+          type="button"
+          disabled={!isAdmin}
+          onClick={handleExportActiveCsv}
+          title={isAdmin ? 'Export CSV' : 'Administrator privileges required to export data'}
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+          <Download className="w-3.5 h-3.5" />
+          Export CSV
+        </button>
+      </div>
+
       {loading && <div className="text-xs text-slate-500">Refreshing report data...</div>}
 
       {/* PRINTABLE REPORT SHEET */}
@@ -381,9 +493,12 @@ export const ReportsView: React.FC<{
               <h2 className="text-lg font-bold text-slate-900">{org.org_name}</h2>
               <p className="text-xs text-slate-600 font-semibold uppercase tracking-wider mt-0.5">
                 {activeTab === 'financial' && 'Financial Giving & Fund Performance Report'}
+                {activeTab === 'in-kind' && 'In-Kind Giving Report'}
                 {activeTab === 'top-donors' && 'Donor Giving & Major Supporters Report'}
-                {activeTab === 'retention' &&
-                  `LYBUNT & SYBUNT Donor Retention Report (Ref Year ${endDate.slice(0, 4)})`}
+                {activeTab === 'lybunt' &&
+                  `LYBUNT Donor Retention Report (Ref Year ${endDate.slice(0, 4)})`}
+                {activeTab === 'sybunt' &&
+                  `SYBUNT Donor Retention Report (Ref Year ${endDate.slice(0, 4)})`}
                 {activeTab === 'grants' && 'Grant Pipeline, Awards & Disbursements Report'}
               </p>
             </div>
@@ -429,16 +544,21 @@ export const ReportsView: React.FC<{
                   <h3 className="text-xs font-bold uppercase text-slate-700 mb-2">
                     Breakdown by Fund / Designation
                   </h3>
-                  <table className="w-full text-xs border border-slate-200">
-                    <thead className="bg-slate-50 text-slate-600 font-semibold">
+                  <div className="max-h-[320px] overflow-auto border border-slate-200 rounded-lg print:max-h-none print:overflow-visible">
+                  <table className="w-full text-xs">
+                    <thead className={getTableHeaderClass(org.table_header_theme, true)}>
                       <tr>
-                        <th className="px-3 py-2 text-left">Fund</th>
-                        <th className="px-3 py-2 text-center">Gifts</th>
-                        <th className="px-3 py-2 text-right">Total</th>
+                        {renderSortTh('funds', 'name', 'Fund')}
+                        {renderSortTh('funds', 'count', 'Gifts', 'center', 'desc')}
+                        {renderSortTh('funds', 'total', 'Total', 'right', 'desc')}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {bundle.donationsByFund.map((f) => (
+                      {sortRows('funds', bundle.donationsByFund, {
+                        name: (r) => r.fund_name,
+                        count: (r) => r.count,
+                        total: (r) => r.total,
+                      }).map((f) => (
                         <tr key={f.fund_name}>
                           <td className="px-3 py-2 font-medium text-slate-900">
                             {f.fund_name}{' '}
@@ -454,22 +574,28 @@ export const ReportsView: React.FC<{
                       ))}
                     </tbody>
                   </table>
+                  </div>
                 </div>
 
                 <div>
                   <h3 className="text-xs font-bold uppercase text-slate-700 mb-2">
                     Breakdown by Payment Method
                   </h3>
-                  <table className="w-full text-xs border border-slate-200">
-                    <thead className="bg-slate-50 text-slate-600 font-semibold">
+                  <div className="max-h-[320px] overflow-auto border border-slate-200 rounded-lg print:max-h-none print:overflow-visible">
+                  <table className="w-full text-xs">
+                    <thead className={getTableHeaderClass(org.table_header_theme, true)}>
                       <tr>
-                        <th className="px-3 py-2 text-left">Payment Method</th>
-                        <th className="px-3 py-2 text-center">Count</th>
-                        <th className="px-3 py-2 text-right">Total</th>
+                        {renderSortTh('methods', 'method', 'Payment Method')}
+                        {renderSortTh('methods', 'count', 'Count', 'center', 'desc')}
+                        {renderSortTh('methods', 'total', 'Total', 'right', 'desc')}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {bundle.donationsByPaymentMethod.map((m) => (
+                      {sortRows('methods', bundle.donationsByPaymentMethod, {
+                        method: (r) => r.method,
+                        count: (r) => r.count,
+                        total: (r) => r.total,
+                      }).map((m) => (
                         <tr key={m.method}>
                           <td className="px-3 py-2 font-medium text-slate-900">{m.method}</td>
                           <td className="px-3 py-2 text-center">{m.count}</td>
@@ -480,6 +606,7 @@ export const ReportsView: React.FC<{
                       ))}
                     </tbody>
                   </table>
+                  </div>
                 </div>
               </div>
 
@@ -487,19 +614,27 @@ export const ReportsView: React.FC<{
                 <h3 className="text-xs font-bold uppercase text-slate-700 mb-2">
                   Itemized Donations Ledger ({bundle.donationsInPeriod.length})
                 </h3>
-                <table className="w-full text-xs border border-slate-200">
-                  <thead className="bg-slate-50 text-slate-600 font-semibold">
+                <div className="max-h-[420px] overflow-auto border border-slate-200 rounded-lg print:max-h-none print:overflow-visible">
+                <table className="w-full text-xs">
+                  <thead className={getTableHeaderClass(org.table_header_theme, true)}>
                     <tr>
-                      <th className="px-3 py-2 text-left">Date</th>
-                      <th className="px-3 py-2 text-left">Receipt #</th>
-                      <th className="px-3 py-2 text-left">Donor</th>
-                      <th className="px-3 py-2 text-left">Fund</th>
-                      <th className="px-3 py-2 text-left">Method</th>
-                      <th className="px-3 py-2 text-right">Amount</th>
+                      {renderSortTh('ledger', 'date', 'Date', 'left', 'desc')}
+                      {renderSortTh('ledger', 'receipt', 'Receipt #')}
+                      {renderSortTh('ledger', 'donor', 'Donor')}
+                      {renderSortTh('ledger', 'fund', 'Fund')}
+                      {renderSortTh('ledger', 'method', 'Method')}
+                      {renderSortTh('ledger', 'amount', 'Amount', 'right', 'desc')}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {bundle.donationsInPeriod.map((dn) => (
+                    {sortRows('ledger', bundle.donationsInPeriod, {
+                      date: (r) => r.donation_date,
+                      receipt: (r) => r.receipt_number || '',
+                      donor: (r) => r.donor_display_name || '',
+                      fund: (r) => r.fund_name || '',
+                      method: (r) => r.payment_method,
+                      amount: (r) => r.amount,
+                    }).map((dn) => (
                       <tr key={dn.id}>
                         <td className="px-3 py-2">{formatDateDisplay(dn.donation_date)}</td>
                         <td className="px-3 py-2 font-mono">{dn.receipt_number}</td>
@@ -515,28 +650,134 @@ export const ReportsView: React.FC<{
                     ))}
                   </tbody>
                 </table>
+                </div>
               </div>
             </div>
           )}
 
-          {activeTab === 'top-donors' && (
-            <div>
-              <table className="w-full text-xs border border-slate-200">
-                <thead className="bg-slate-50 text-slate-600 font-semibold uppercase">
+          {activeTab === 'in-kind' && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="bg-slate-50 rounded-xl p-4 border border-slate-200">
+                  <span className="text-xs text-slate-500 uppercase font-semibold">
+                    In-Kind Gifts in Period
+                  </span>
+                  <p className="text-xl font-bold text-slate-900 mt-1">
+                    {(bundle.inKindDonationsInPeriod || []).length}
+                  </p>
+                </div>
+                <div className="bg-slate-50 rounded-xl p-4 border border-slate-200">
+                  <span className="text-xs text-slate-500 uppercase font-semibold">
+                    Total Estimated Value (Valued Gifts)
+                  </span>
+                  <p className="text-xl font-bold text-emerald-800 mt-1">
+                    {formatCurrency(
+                      (bundle.inKindDonationsInPeriod || []).reduce((acc, d) => acc + d.amount, 0),
+                      sym
+                    )}
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <h3 className="text-xs font-bold uppercase text-slate-700 mb-2">
+                  Itemized In-Kind Gifts ({(bundle.inKindDonationsInPeriod || []).length})
+                </h3>
+                <div className="max-h-[520px] overflow-auto border border-slate-200 rounded-lg print:max-h-none print:overflow-visible">
+                  <table className="w-full text-xs">
+                    <thead className={getTableHeaderClass(org.table_header_theme, true)}>
+                      <tr>
+                        {renderSortTh('inKind', 'date', 'Date', 'left', 'desc')}
+                        {renderSortTh('inKind', 'receipt', 'Receipt #')}
+                        {renderSortTh('inKind', 'donor', 'Donor')}
+                        {renderSortTh('inKind', 'fund', 'Fund')}
+                        {renderSortTh('inKind', 'description', 'Description')}
+                        {renderSortTh('inKind', 'amount', 'Est. Value', 'right', 'desc')}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {(bundle.inKindDonationsInPeriod || []).length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="px-3 py-6 text-center text-slate-400">
+                            No In-Kind gifts recorded in this period.
+                          </td>
+                        </tr>
+                      ) : (
+                        sortRows('inKind', bundle.inKindDonationsInPeriod || [], {
+                          date: (r) => r.donation_date,
+                          receipt: (r) => r.receipt_number || '',
+                          donor: (r) => r.donor_display_name || '',
+                          fund: (r) => r.fund_name || '',
+                          description: (r) => r.in_kind_description || '',
+                          amount: (r) => r.amount,
+                        }).map((dn) => (
+                          <tr key={dn.id}>
+                            <td className="px-3 py-2">{formatDateDisplay(dn.donation_date)}</td>
+                            <td className="px-3 py-2 font-mono">{dn.receipt_number}</td>
+                            <td className="px-3 py-2 font-medium text-slate-900">
+                              {dn.donor_display_name}
+                            </td>
+                            <td className="px-3 py-2">{dn.fund_name}</td>
+                            <td className="px-3 py-2 text-slate-700">
+                              {dn.in_kind_description || dn.notes || '—'}
+                            </td>
+                            <td className="px-3 py-2 text-right font-semibold">
+                              {isUnvaluedInKindDonation(dn)
+                                ? 'Unvalued'
+                                : formatCurrency(dn.amount, sym)}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'top-donors' && (() => {
+            const topSortKey = tableSort['top']?.key;
+            const rankComparator =
+              topSortKey === 'gifts'
+                ? (a: (typeof bundle.topDonorsInPeriod)[number], b: (typeof bundle.topDonorsInPeriod)[number]) =>
+                    b.period_count - a.period_count
+                : topSortKey === 'period' || !topSortKey
+                  ? (a: (typeof bundle.topDonorsInPeriod)[number], b: (typeof bundle.topDonorsInPeriod)[number]) =>
+                      b.period_total - a.period_total
+                  : (a: (typeof bundle.topDonorsInPeriod)[number], b: (typeof bundle.topDonorsInPeriod)[number]) =>
+                      b.lifetime_total - a.lifetime_total;
+            const rankByDonorId = new Map<number, number>();
+            [...bundle.topDonorsInPeriod].sort(rankComparator).forEach((row, i) => {
+              rankByDonorId.set(row.donor_id, i + 1);
+            });
+            return (
+            <div className="max-h-[520px] overflow-auto border border-slate-200 rounded-lg print:max-h-none print:overflow-visible">
+              <table className="w-full text-xs">
+                <thead className={getTableHeaderClass(org.table_header_theme, true)}>
                   <tr>
                     <th className="px-3 py-2.5 text-left">Rank</th>
-                    <th className="px-3 py-2.5 text-left">Donor</th>
-                    <th className="px-3 py-2.5 text-left">Tier / Type</th>
-                    <th className="px-3 py-2.5 text-left">Contact</th>
-                    <th className="px-3 py-2.5 text-center">Gifts</th>
-                    <th className="px-3 py-2.5 text-right">Period Total</th>
-                    <th className="px-3 py-2.5 text-right">Lifetime Total</th>
+                    {renderSortTh('top', 'donor', 'Donor')}
+                    {renderSortTh('top', 'tier', 'Tier / Type')}
+                    {renderSortTh('top', 'contact', 'Contact')}
+                    {renderSortTh('top', 'gifts', 'Gifts', 'center', 'desc')}
+                    {renderSortTh('top', 'period', 'Period Total', 'right', 'desc')}
+                    {renderSortTh('top', 'lifetime', 'Lifetime Total', 'right', 'desc')}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {bundle.topDonorsInPeriod.map((d, idx) => (
+                  {sortRows('top', bundle.topDonorsInPeriod, {
+                    donor: (r) => r.display_name,
+                    tier: (r) => `${r.donor_tier} ${r.donor_type}`,
+                    contact: (r) => r.email || r.phone || '',
+                    gifts: (r) => r.period_count,
+                    period: (r) => r.period_total,
+                    lifetime: (r) => r.lifetime_total,
+                  }).map((d) => (
                     <tr key={d.donor_id}>
-                      <td className="px-3 py-2.5 font-bold text-slate-500">#{idx + 1}</td>
+                      <td className="px-3 py-2.5 font-bold text-slate-500">
+                        #{rankByDonorId.get(d.donor_id) ?? 0}
+                      </td>
                       <td className="px-3 py-2.5 font-semibold text-slate-900">
                         {d.display_name}
                       </td>
@@ -558,10 +799,11 @@ export const ReportsView: React.FC<{
                 </tbody>
               </table>
             </div>
-          )}
+            );
+          })()}
 
-          {activeTab === 'retention' && (
-            <div className="space-y-6">
+          {activeTab === 'lybunt' && (
+            <div className="space-y-4">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 mb-1">
                   LYBUNT Donors — Gave Last Year, Not Yet Renewed This Year (
@@ -570,14 +812,15 @@ export const ReportsView: React.FC<{
                 <p className="text-xs text-slate-500 mb-2">
                   High-priority warm supporters who contributed in the prior year and have $0 recorded in the reference year.
                 </p>
-                <table className="w-full text-xs border border-slate-200">
-                  <thead className="bg-amber-50 text-amber-900 font-semibold">
+                <div className="max-h-[520px] overflow-auto border border-slate-200 rounded-lg print:max-h-none print:overflow-visible">
+                <table className="w-full text-xs">
+                  <thead className={getTableHeaderClass(org.table_header_theme, true)}>
                     <tr>
-                      <th className="px-3 py-2 text-left">Donor</th>
-                      <th className="px-3 py-2 text-left">Contact</th>
-                      <th className="px-3 py-2 text-left">Last Gift Date</th>
-                      <th className="px-3 py-2 text-right">Last Year Gift</th>
-                      <th className="px-3 py-2 text-right">Lifetime Giving</th>
+                      {renderSortTh('lybunt', 'donor', 'Donor')}
+                      {renderSortTh('lybunt', 'contact', 'Contact')}
+                      {renderSortTh('lybunt', 'last', 'Last Gift Date', 'left', 'desc')}
+                      {renderSortTh('lybunt', 'prior', 'Last Year Gift', 'right', 'desc')}
+                      {renderSortTh('lybunt', 'lifetime', 'Lifetime Giving', 'right', 'desc')}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -588,7 +831,13 @@ export const ReportsView: React.FC<{
                         </td>
                       </tr>
                     ) : (
-                      bundle.lybuntDonors.map((d) => (
+                      sortRows('lybunt', bundle.lybuntDonors, {
+                        donor: (r) => r.display_name,
+                        contact: (r) => r.email || r.phone || '',
+                        last: (r) => r.last_donation_date || '',
+                        prior: (r) => r.prior_year_total,
+                        lifetime: (r) => r.lifetime_total,
+                      }).map((d) => (
                         <tr key={d.id}>
                           <td className="px-3 py-2 font-semibold text-slate-900">
                             {d.display_name}
@@ -608,20 +857,29 @@ export const ReportsView: React.FC<{
                     )}
                   </tbody>
                 </table>
+                </div>
               </div>
+            </div>
+          )}
 
+          {activeTab === 'sybunt' && (
+            <div className="space-y-4">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 mb-1">
                   SYBUNT Donors — Gave Some Prior Year, Not Yet This Year (
                   {bundle.sybuntDonors.length})
                 </h3>
-                <table className="w-full text-xs border border-slate-200">
-                  <thead className="bg-slate-50 text-slate-600 font-semibold">
+                <p className="text-xs text-slate-500 mb-2">
+                  Supporters who gave in earlier years before last year and have $0 recorded in the reference year.
+                </p>
+                <div className="max-h-[520px] overflow-auto border border-slate-200 rounded-lg print:max-h-none print:overflow-visible">
+                <table className="w-full text-xs">
+                  <thead className={getTableHeaderClass(org.table_header_theme, true)}>
                     <tr>
-                      <th className="px-3 py-2 text-left">Donor</th>
-                      <th className="px-3 py-2 text-left">Contact</th>
-                      <th className="px-3 py-2 text-left">Last Gift Date</th>
-                      <th className="px-3 py-2 text-right">Lifetime Giving</th>
+                      {renderSortTh('sybunt', 'donor', 'Donor')}
+                      {renderSortTh('sybunt', 'contact', 'Contact')}
+                      {renderSortTh('sybunt', 'last', 'Last Gift Date', 'left', 'desc')}
+                      {renderSortTh('sybunt', 'lifetime', 'Lifetime Giving', 'right', 'desc')}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -632,7 +890,12 @@ export const ReportsView: React.FC<{
                         </td>
                       </tr>
                     ) : (
-                      bundle.sybuntDonors.map((d) => (
+                      sortRows('sybunt', bundle.sybuntDonors, {
+                        donor: (r) => r.display_name,
+                        contact: (r) => r.email || r.phone || '',
+                        last: (r) => r.last_donation_date || '',
+                        lifetime: (r) => r.lifetime_total,
+                      }).map((d) => (
                         <tr key={d.id}>
                           <td className="px-3 py-2 font-semibold text-slate-900">
                             {d.display_name}
@@ -649,6 +912,7 @@ export const ReportsView: React.FC<{
                     )}
                   </tbody>
                 </table>
+                </div>
               </div>
             </div>
           )}
@@ -660,17 +924,23 @@ export const ReportsView: React.FC<{
                   Grant Applications &amp; Awards by Stage
                 </h3>
                 <table className="w-full text-xs border border-slate-200">
-                  <thead className="bg-slate-50 text-slate-600 font-semibold">
+                  <thead className={getTableHeaderClass(org.table_header_theme)}>
                     <tr>
-                      <th className="px-3 py-2 text-left">Pipeline Stage</th>
-                      <th className="px-3 py-2 text-center">Applications</th>
-                      <th className="px-3 py-2 text-right">Amount Requested</th>
-                      <th className="px-3 py-2 text-right">Amount Awarded</th>
-                      <th className="px-3 py-2 text-right">Disbursed / Received</th>
+                      {renderSortTh('grantsStage', 'status', 'Pipeline Stage')}
+                      {renderSortTh('grantsStage', 'count', 'Applications', 'center', 'desc')}
+                      {renderSortTh('grantsStage', 'requested', 'Amount Requested', 'right', 'desc')}
+                      {renderSortTh('grantsStage', 'awarded', 'Amount Awarded', 'right', 'desc')}
+                      {renderSortTh('grantsStage', 'received', 'Disbursed / Received', 'right', 'desc')}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {bundle.grantsByStatus.map((g) => (
+                    {sortRows('grantsStage', bundle.grantsByStatus, {
+                      status: (r) => r.status,
+                      count: (r) => r.count,
+                      requested: (r) => r.requested,
+                      awarded: (r) => r.awarded,
+                      received: (r) => r.received,
+                    }).map((g) => (
                       <tr key={g.status}>
                         <td className="px-3 py-2">
                           <GrantStatusBadge status={g.status} />
@@ -696,17 +966,23 @@ export const ReportsView: React.FC<{
                   Grant Payments Received in Selected Period ({bundle.grantPaymentsInPeriod.length})
                 </h3>
                 <table className="w-full text-xs border border-slate-200">
-                  <thead className="bg-slate-50 text-slate-600 font-semibold">
+                  <thead className={getTableHeaderClass(org.table_header_theme)}>
                     <tr>
-                      <th className="px-3 py-2 text-left">Date</th>
-                      <th className="px-3 py-2 text-left">Grantor</th>
-                      <th className="px-3 py-2 text-left">Grant Title</th>
-                      <th className="px-3 py-2 text-left">Method / Ref</th>
-                      <th className="px-3 py-2 text-right">Amount Received</th>
+                      {renderSortTh('grantPay', 'date', 'Date', 'left', 'desc')}
+                      {renderSortTh('grantPay', 'grantor', 'Grantor')}
+                      {renderSortTh('grantPay', 'title', 'Grant Title')}
+                      {renderSortTh('grantPay', 'method', 'Method / Ref')}
+                      {renderSortTh('grantPay', 'amount', 'Amount Received', 'right', 'desc')}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {bundle.grantPaymentsInPeriod.map((gp) => (
+                    {sortRows('grantPay', bundle.grantPaymentsInPeriod, {
+                      date: (r) => r.payment_date,
+                      grantor: (r) => r.grantor_name || '',
+                      title: (r) => r.grant_title || '',
+                      method: (r) => r.payment_method,
+                      amount: (r) => r.amount,
+                    }).map((gp) => (
                       <tr key={gp.id}>
                         <td className="px-3 py-2">{formatDateDisplay(gp.payment_date)}</td>
                         <td className="px-3 py-2 font-semibold">{gp.grantor_name}</td>
@@ -730,6 +1006,22 @@ export const ReportsView: React.FC<{
       {/* ANNUAL TAX STATEMENTS PRINTABLE STACK */}
       {activeTab === 'tax-statements' && (
         <div className="space-y-6">
+          <style>{`
+            @media print {
+              @page {
+                size: letter;
+                margin-top: ${org.document_top_margin_in ?? 0.75}in;
+                margin-bottom: ${org.document_bottom_margin_in ?? 0.75}in;
+                margin-left: 0.75in;
+                margin-right: 0.75in;
+              }
+              .thank-you-letter-page {
+                padding: 0 !important;
+                max-width: 100% !important;
+                min-height: 100vh !important;
+              }
+            }
+          `}</style>
           {taxStatements.length === 0 ? (
             <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-400">
               No donor contributions recorded for tax year {taxYear}.
@@ -738,113 +1030,172 @@ export const ReportsView: React.FC<{
             taxStatements.map((stmt, idx) => (
               <div
                 key={stmt.donor.id}
-                className={`bg-white rounded-xl border border-slate-300 p-8 shadow-xs max-w-3xl mx-auto space-y-6 ${idx < taxStatements.length - 1 ? 'print-page-break' : ''
+                className={`thank-you-letter-page bg-white rounded-xl border border-slate-300 px-8 shadow-xs max-w-3xl mx-auto ${idx < taxStatements.length - 1 ? 'print-page-break' : ''
                   }`}
+                style={{
+                  paddingTop: `${org.document_top_margin_in ?? 0.75}in`,
+                  paddingBottom: `${org.document_bottom_margin_in ?? 0.75}in`,
+                }}
               >
-                <div className="border-b-2 border-emerald-800 pb-4 flex justify-between items-start">
-                  <div>
-                    <h2 className="text-xl font-bold text-emerald-950">{org.org_name}</h2>
-                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-600 mt-0.5">
-                      {stmt.year} Annual Charitable Contribution Statement
-                    </p>
+                <LetterDocumentLayout
+                  org={org}
+                  year={stmt.year}
+                  headerSubtitle={`${stmt.year} Annual Charitable Contribution Statement`}
+                >
+                  <div
+                    className="flex justify-between"
+                    style={{ fontSize: `${org.tax_statement_body_font_size ?? 14}px` }}
+                  >
+                    <div>
+                      <div className="font-bold text-slate-900">{stmt.donor.envelope_name}</div>
+                      {stmt.donor.address_line1 && <div>{stmt.donor.address_line1}</div>}
+                      {stmt.donor.address_line2 && <div>{stmt.donor.address_line2}</div>}
+                      {(stmt.donor.city || stmt.donor.state) && (
+                        <div>
+                          {[stmt.donor.city, stmt.donor.state, stmt.donor.postal_code]
+                            .filter(Boolean)
+                            .join(', ')}
+                        </div>
+                      )}
+                    </div>
+                    <div className="text-right text-[0.85em] text-slate-500">
+                      <div>Statement Year: {stmt.year}</div>
+                      <div>Total Gifts: {stmt.donations.length}</div>
+                    </div>
                   </div>
-                  <div className="text-right text-xs text-slate-600">
-                    <div>{org.address_line1}</div>
-                    <div>{[org.city, org.state, org.postal_code].filter(Boolean).join(', ')}</div>
-                    <div className="font-semibold">Tax ID / EIN: {org.ein}</div>
-                  </div>
-                </div>
 
-                <div className="flex justify-between text-sm">
-                  <div>
-                    <div className="font-bold text-slate-900">{stmt.donor.envelope_name}</div>
-                    {stmt.donor.address_line1 && <div>{stmt.donor.address_line1}</div>}
-                    {stmt.donor.address_line2 && <div>{stmt.donor.address_line2}</div>}
-                    {(stmt.donor.city || stmt.donor.state) && (
-                      <div>
-                        {[stmt.donor.city, stmt.donor.state, stmt.donor.postal_code]
-                          .filter(Boolean)
-                          .join(', ')}
-                      </div>
-                    )}
-                  </div>
-                  <div className="text-right text-xs text-slate-500">
-                    <div>Statement Year: {stmt.year}</div>
-                    <div>Total Gifts: {stmt.donations.length}</div>
-                  </div>
-                </div>
+                  {(() => {
+                    const orgName = org.org_name || 'Our Organization';
+                    const einStr = org.ein || 'On File';
+                    const taxNote = (org.tax_statement_boilerplate || '')
+                      .replace(/\{\{org_name\}\}/g, orgName)
+                      .replace(/\{\{ein\}\}/g, einStr);
+                    const rawBody =
+                      org.tax_statement_body_template ??
+                      'Dear {{salutation}}, thank you for your generous support of {{org_name}} during {{year}}. Below is your official itemized annual contribution record for tax filing purposes.\n\n{{donations_table}}';
+                    const replaceBodyTokens = (text: string) =>
+                      text
+                        .replace(/\{\{salutation\}\}/g, stmt.donor.salutation || 'Friend')
+                        .replace(/\{\{donor_name\}\}/g, stmt.donor.envelope_name || 'Valued Supporter')
+                        .replace(/\{\{org_name\}\}/g, orgName)
+                        .replace(/\{\{year\}\}/g, String(stmt.year))
+                        .replace(/\{\{ein\}\}/g, einStr)
+                        .replace(/\{\{tax_statement\}\}/g, taxNote);
 
-                <p className="text-sm text-slate-800 leading-relaxed">
-                  Dear {stmt.donor.salutation || 'Friend'}, thank you for your generous support of{' '}
-                  <strong>{org.org_name}</strong> during {stmt.year}. Below is your official
-                  itemized annual contribution record for tax filing purposes.
-                </p>
+                    const donationsTableEl = (
+                      <table
+                        className="w-full border border-slate-200"
+                        style={{ fontSize: `${org.tax_statement_table_font_size ?? 10}px` }}
+                      >
+                        <thead
+                          className={getTableHeaderClass(org.table_header_theme)}
+                          style={{ fontSize: `${org.tax_statement_table_header_font_size ?? 10}px` }}
+                        >
+                          <tr>
+                            {renderSortTh('tax', 'date', 'Date', 'left', 'desc')}
+                            {renderSortTh('tax', 'receipt', 'Receipt #')}
+                            {renderSortTh('tax', 'fund', 'Fund / Designation')}
+                            {renderSortTh('tax', 'method', 'Method')}
+                            {renderSortTh('tax', 'amount', 'Gift Amount', 'right', 'desc')}
+                            {renderSortTh('tax', 'deductible', 'Tax-Deductible', 'right', 'desc')}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {sortRows('tax', stmt.donations, {
+                            date: (r) => r.donation_date,
+                            receipt: (r) => r.receipt_number || '',
+                            fund: (r) => r.fund_name || '',
+                            method: (r) => r.payment_method,
+                            amount: (r) => r.amount,
+                            deductible: (r) => r.tax_deductible_amount,
+                          }).map((dn) => (
+                            <tr key={dn.id}>
+                              <td className="px-3 py-2">{formatDateDisplay(dn.donation_date)}</td>
+                              <td className="px-3 py-2 font-mono">{dn.receipt_number}</td>
+                              <td className="px-3 py-2">
+                                <div>{dn.fund_name}</div>
+                                {dn.in_kind_description && (
+                                  <div className="text-[11px] text-slate-500">
+                                    In-Kind: {dn.in_kind_description}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="px-3 py-2">{dn.payment_method}</td>
+                              <td className="px-3 py-2 text-right">
+                                {isUnvaluedInKindDonation(dn)
+                                  ? 'In-Kind (Non-Cash)'
+                                  : formatCurrency(dn.amount, sym)}
+                              </td>
+                              <td className="px-3 py-2 text-right font-semibold">
+                                {isUnvaluedInKindDonation(dn)
+                                  ? 'Donor Valued'
+                                  : formatCurrency(dn.tax_deductible_amount, sym)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot className="bg-emerald-50 font-bold text-slate-900">
+                          <tr>
+                            <td colSpan={4} className="px-3 py-2.5 text-right">
+                              {stmt.year} Annual Totals:
+                            </td>
+                            <td className="px-3 py-2.5 text-right">
+                              {formatCurrency(stmt.totalAmount, sym)}
+                            </td>
+                            <td className="px-3 py-2.5 text-right text-emerald-900">
+                              {formatCurrency(stmt.totalTaxDeductible, sym)}
+                            </td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    );
 
-                <table className="w-full text-xs border border-slate-200">
-                  <thead className="bg-slate-50 text-slate-600 font-semibold">
-                    <tr>
-                      <th className="px-3 py-2 text-left">Date</th>
-                      <th className="px-3 py-2 text-left">Receipt #</th>
-                      <th className="px-3 py-2 text-left">Fund / Designation</th>
-                      <th className="px-3 py-2 text-left">Method</th>
-                      <th className="px-3 py-2 text-right">Gift Amount</th>
-                      <th className="px-3 py-2 text-right">Tax-Deductible</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {stmt.donations.map((dn) => (
-                      <tr key={dn.id}>
-                        <td className="px-3 py-2">{formatDateDisplay(dn.donation_date)}</td>
-                        <td className="px-3 py-2 font-mono">{dn.receipt_number}</td>
-                        <td className="px-3 py-2">
-                          <div>{dn.fund_name}</div>
-                          {dn.in_kind_description && (
-                            <div className="text-[11px] text-slate-500">
-                              In-Kind: {dn.in_kind_description}
-                            </div>
+                    const tableToken = '{{donations_table}}';
+                    const tableIdx = rawBody.indexOf(tableToken);
+                    if (tableIdx !== -1) {
+                      const before = replaceBodyTokens(rawBody.slice(0, tableIdx)).replace(/\n+$/, '');
+                      const after = replaceBodyTokens(
+                        rawBody.slice(tableIdx + tableToken.length)
+                      ).replace(/^\n+/, '');
+                      return (
+                        <>
+                          {before && (
+                            <p
+                              className="text-slate-800 leading-relaxed whitespace-pre-line"
+                              style={{ fontSize: `${org.tax_statement_body_font_size ?? 14}px` }}
+                            >
+                              {before}
+                            </p>
                           )}
-                        </td>
-                        <td className="px-3 py-2">{dn.payment_method}</td>
-                        <td className="px-3 py-2 text-right">
-                          {isUnvaluedInKindDonation(dn)
-                            ? 'In-Kind (Non-Cash)'
-                            : formatCurrency(dn.amount, sym)}
-                        </td>
-                        <td className="px-3 py-2 text-right font-semibold">
-                          {isUnvaluedInKindDonation(dn)
-                            ? 'Donor Valued'
-                            : formatCurrency(dn.tax_deductible_amount, sym)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                  <tfoot className="bg-emerald-50 font-bold text-slate-900">
-                    <tr>
-                      <td colSpan={4} className="px-3 py-2.5 text-right">
-                        {stmt.year} Annual Totals:
-                      </td>
-                      <td className="px-3 py-2.5 text-right">
-                        {formatCurrency(stmt.totalAmount, sym)}
-                      </td>
-                      <td className="px-3 py-2.5 text-right text-emerald-900">
-                        {formatCurrency(stmt.totalTaxDeductible, sym)}
-                      </td>
-                    </tr>
-                  </tfoot>
-                </table>
+                          {donationsTableEl}
+                          {after && (
+                            <p
+                              className="text-slate-800 leading-relaxed whitespace-pre-line"
+                              style={{ fontSize: `${org.tax_statement_body_font_size ?? 14}px` }}
+                            >
+                              {after}
+                            </p>
+                          )}
+                        </>
+                      );
+                    }
 
-                <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 text-xs text-slate-600 leading-relaxed">
-                  {org.tax_statement_boilerplate
-                    .replace(/\{\{org_name\}\}/g, org.org_name)
-                    .replace(/\{\{ein\}\}/g, org.ein || 'On File')}
-                </div>
-
-                <div className="pt-2 text-xs text-slate-800">
-                  <div className="font-semibold">{org.signatory_name}</div>
-                  <div className="text-slate-500">
-                    {org.signatory_title}, {org.org_name}
-                  </div>
-                </div>
+                    const rendered = replaceBodyTokens(rawBody);
+                    return (
+                      <>
+                        {rendered && (
+                          <p
+                            className="text-slate-800 leading-relaxed whitespace-pre-line"
+                            style={{ fontSize: `${org.tax_statement_body_font_size ?? 14}px` }}
+                          >
+                            {rendered}
+                          </p>
+                        )}
+                        {donationsTableEl}
+                      </>
+                    );
+                  })()}
+                </LetterDocumentLayout>
               </div>
             ))
           )}

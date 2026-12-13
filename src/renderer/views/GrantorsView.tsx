@@ -20,7 +20,7 @@ import type {
   OrgSettings,
 } from '../../shared/types';
 import { formatCurrency, formatDateDisplay } from '../../shared/formatters';
-import { ConfirmModal, GrantStatusBadge, inputCls, labelCls, Modal } from '../components/ui';
+import { ConfirmModal, getTableHeaderClass, GrantStatusBadge, inputCls, labelCls, Modal, SortIndicator } from '../components/ui';
 
 const emptyGrantor: GrantorInput = {
   organization_name: '',
@@ -387,9 +387,34 @@ export const GrantorsView: React.FC<{
     ? grants.filter((ga) => ga.grantor_id === viewingGrantor.id)
     : [];
 
+  type GrantorSortKey = 'name' | 'contact' | 'range' | 'apps' | 'awarded' | 'received';
+  const [sortKey, setSortKey] = useState<GrantorSortKey>('name');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+
+  const toggleSort = (key: GrantorSortKey) => {
+    if (sortKey === key) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    else {
+      setSortKey(key);
+      setSortDir(
+        key === 'range' || key === 'apps' || key === 'awarded' || key === 'received' ? 'desc' : 'asc'
+      );
+    }
+  };
+
+  const sorted = [...filtered].sort((a, b) => {
+    let cmp = 0;
+    if (sortKey === 'name') cmp = (a.organization_name || '').localeCompare(b.organization_name || '');
+    else if (sortKey === 'contact') cmp = (a.contact_name || '').localeCompare(b.contact_name || '');
+    else if (sortKey === 'range') cmp = (a.typical_grant_max || 0) - (b.typical_grant_max || 0);
+    else if (sortKey === 'apps') cmp = (a.grant_count || 0) - (b.grant_count || 0);
+    else if (sortKey === 'awarded') cmp = (a.total_awarded || 0) - (b.total_awarded || 0);
+    else if (sortKey === 'received') cmp = (a.total_received || 0) - (b.total_received || 0);
+    return sortDir === 'asc' ? cmp : -cmp;
+  });
+
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="flex flex-col h-full min-h-0 gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-4 shrink-0">
         <div>
           <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
             <Landmark className="w-5 h-5 text-indigo-600" />
@@ -412,7 +437,7 @@ export const GrantorsView: React.FC<{
         </button>
       </div>
 
-      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs grid grid-cols-1 sm:grid-cols-4 gap-3">
+      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs grid grid-cols-1 sm:grid-cols-4 gap-3 shrink-0">
         <div className="sm:col-span-2 relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
@@ -449,29 +474,53 @@ export const GrantorsView: React.FC<{
         </select>
       </div>
 
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+      <div className="bg-white rounded-xl border border-slate-200 shadow-xs flex-1 min-h-0 flex flex-col overflow-hidden">
+        <div className="flex-1 overflow-auto">
           <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase">
+            <thead className={getTableHeaderClass(org.table_header_theme, true)}>
               <tr>
-                <th className="px-4 py-3">Grantor Organization</th>
-                <th className="px-4 py-3">Program Contact</th>
-                <th className="px-4 py-3">Typical Range</th>
-                <th className="px-4 py-3 text-center">Applications</th>
-                <th className="px-4 py-3 text-right">Total Awarded</th>
-                <th className="px-4 py-3 text-right">Funds Received</th>
+                <th className="px-4 py-3">
+                  <button type="button" onClick={() => toggleSort('name')} className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase">
+                    Grantor Organization <SortIndicator active={sortKey === 'name'} dir={sortDir} />
+                  </button>
+                </th>
+                <th className="px-4 py-3">
+                  <button type="button" onClick={() => toggleSort('contact')} className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase">
+                    Program Contact <SortIndicator active={sortKey === 'contact'} dir={sortDir} />
+                  </button>
+                </th>
+                <th className="px-4 py-3">
+                  <button type="button" onClick={() => toggleSort('range')} className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase">
+                    Typical Range <SortIndicator active={sortKey === 'range'} dir={sortDir} />
+                  </button>
+                </th>
+                <th className="px-4 py-3 text-center">
+                  <button type="button" onClick={() => toggleSort('apps')} className="inline-flex items-center justify-center hover:opacity-80 cursor-pointer select-none uppercase">
+                    Applications <SortIndicator active={sortKey === 'apps'} dir={sortDir} />
+                  </button>
+                </th>
+                <th className="px-4 py-3 text-right">
+                  <button type="button" onClick={() => toggleSort('awarded')} className="inline-flex items-center justify-end hover:opacity-80 cursor-pointer select-none uppercase">
+                    Total Awarded <SortIndicator active={sortKey === 'awarded'} dir={sortDir} />
+                  </button>
+                </th>
+                <th className="px-4 py-3 text-right">
+                  <button type="button" onClick={() => toggleSort('received')} className="inline-flex items-center justify-end hover:opacity-80 cursor-pointer select-none uppercase">
+                    Funds Received <SortIndicator active={sortKey === 'received'} dir={sortDir} />
+                  </button>
+                </th>
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filtered.length === 0 ? (
+              {sorted.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
                     No grantors match your current filters.
                   </td>
                 </tr>
               ) : (
-                filtered.map((gr) => (
+                sorted.map((gr) => (
                   <tr key={gr.id} className="hover:bg-slate-50/80 transition">
                     <td className="px-4 py-3">
                       <button

@@ -10,6 +10,7 @@ import {
   MailCheck,
   Printer,
   FileDown,
+  X,
 } from 'lucide-react';
 import type {
   Donation,
@@ -28,7 +29,7 @@ import {
   isUnvaluedInKindDonation,
 } from '../../shared/formatters';
 import { ThankYouLetterSheet } from '../components/ThankYouLetterSheet';
-import { ConfirmModal, inputCls, labelCls, Modal, ThankYouBadge } from '../components/ui';
+import { ConfirmModal, getTableHeaderClass, inputCls, labelCls, Modal, SortIndicator, ThankYouBadge } from '../components/ui';
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
@@ -37,6 +38,7 @@ export const DonationFormModal: React.FC<{
   editingDonation: Donation | null;
   preselectedDonorId?: number | null;
   donors: Donor[];
+  existingDonations?: Donation[];
   funds: Fund[];
   org: OrgSettings;
   onClose: () => void;
@@ -46,6 +48,7 @@ export const DonationFormModal: React.FC<{
   editingDonation,
   preselectedDonorId,
   donors,
+  existingDonations = [],
   funds,
   org,
   onClose,
@@ -58,8 +61,11 @@ export const DonationFormModal: React.FC<{
       : null;
   const defaultFundId = configuredDefaultFundId ?? funds[0]?.id ?? null;
 
+  const formatDonorLabel = (d: Donor) =>
+    `${d.display_name || `${d.first_name} ${d.last_name}`.trim()}${d.city ? ` (${d.city}, ${d.state})` : ''}`;
+
   const makeDefault = (donorId?: number | null): DonationInput => ({
-    donor_id: donorId || donors[0]?.id || 0,
+    donor_id: donorId || 0,
     fund_id: defaultFundId,
     donation_date: todayIso(),
     amount: 100,
@@ -84,8 +90,15 @@ export const DonationFormModal: React.FC<{
   });
 
   const [form, setForm] = useState<DonationInput>(() => makeDefault(preselectedDonorId));
+  const [donorSearch, setDonorSearch] = useState('');
+  const [donorDropdownOpen, setDonorDropdownOpen] = useState(false);
+  const [donorError, setDonorError] = useState('');
+  const [duplicateMatch, setDuplicateMatch] = useState<Donation | null>(null);
 
   React.useEffect(() => {
+    setDonorError('');
+    setDonorDropdownOpen(false);
+    setDuplicateMatch(null);
     if (editingDonation) {
       setForm({
         donor_id: editingDonation.donor_id,
@@ -111,10 +124,38 @@ export const DonationFormModal: React.FC<{
         receipt_number: editingDonation.receipt_number,
         notes: editingDonation.notes,
       });
+      const existing = donors.find((d) => d.id === editingDonation.donor_id);
+      setDonorSearch(existing ? formatDonorLabel(existing) : '');
     } else {
       setForm(makeDefault(preselectedDonorId));
+      const pre = preselectedDonorId
+        ? donors.find((d) => d.id === preselectedDonorId)
+        : undefined;
+      setDonorSearch(pre ? formatDonorLabel(pre) : '');
     }
   }, [editingDonation, preselectedDonorId, open, donors, funds]);
+
+  const matchingDonors = React.useMemo(() => {
+    const q = donorSearch.trim().toLowerCase();
+    if (!q) return donors.slice(0, 50);
+    return donors
+      .filter((d) => {
+        const hay = [
+          d.display_name,
+          d.first_name,
+          d.last_name,
+          d.organization_name,
+          d.email,
+          d.city,
+          d.state,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        return hay.includes(q);
+      })
+      .slice(0, 50);
+  }, [donors, donorSearch]);
 
   const sym = org.currency_symbol || '$';
   const isInKind =
@@ -137,12 +178,28 @@ export const DonationFormModal: React.FC<{
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.donor_id) return;
+    if (!form.donor_id) {
+      setDonorError('Please select a donor from the search results.');
+      setDonorDropdownOpen(true);
+      return;
+    }
+    const match = existingDonations.find(
+      (dn) =>
+        dn.id !== editingDonation?.id &&
+        dn.donor_id === form.donor_id &&
+        dn.donation_date === form.donation_date &&
+        Math.abs(Number(dn.amount) - Number(form.amount)) < 0.005
+    );
+    if (match) {
+      setDuplicateMatch(match);
+      return;
+    }
     await onSave(form, editingDonation?.id);
     onClose();
   };
 
   return (
+    <>
     <Modal
       open={open}
       title={editingDonation ? 'Edit Donation Record' : 'Record New Donation'}
@@ -157,20 +214,91 @@ export const DonationFormModal: React.FC<{
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
+            <div className="relative">
               <label className={labelCls}>Donor *</label>
-              <select
-                required
-                className={inputCls}
-                value={form.donor_id}
-                onChange={(e) => setForm({ ...form, donor_id: Number(e.target.value) })}
-              >
-                {donors.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.display_name} {d.city ? `(${d.city}, ${d.state})` : ''}
-                  </option>
-                ))}
-              </select>
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  required
+                  role="combobox"
+                  aria-expanded={donorDropdownOpen}
+                  aria-autocomplete="list"
+                  placeholder="Search donor by name, email, or city..."
+                  className={`${inputCls} pl-9 pr-8`}
+                  value={donorSearch}
+                  onFocus={() => setDonorDropdownOpen(true)}
+                  onBlur={() => {
+                    // Delay closing so click on a dropdown option registers first
+                    setTimeout(() => setDonorDropdownOpen(false), 150);
+                  }}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setDonorSearch(val);
+                    setDonorError('');
+                    setDonorDropdownOpen(true);
+                    const selected = donors.find((d) => d.id === form.donor_id);
+                    if (!selected || formatDonorLabel(selected) !== val) {
+                      setForm((prev) => ({ ...prev, donor_id: 0 }));
+                    }
+                  }}
+                />
+                {donorSearch && (
+                  <button
+                    type="button"
+                    aria-label="Clear donor search"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setDonorSearch('');
+                      setDonorError('');
+                      setForm((prev) => ({ ...prev, donor_id: 0 }));
+                      setDonorDropdownOpen(true);
+                    }}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+              {donorDropdownOpen && (
+                <div className="absolute z-30 mt-1 w-full max-h-56 overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg divide-y divide-slate-100">
+                  {matchingDonors.length === 0 ? (
+                    <div className="px-3 py-2.5 text-xs text-slate-500">
+                      No matching donors found.
+                    </div>
+                  ) : (
+                    matchingDonors.map((d) => {
+                      const selected = d.id === form.donor_id;
+                      return (
+                        <button
+                          key={d.id}
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            setForm((prev) => ({ ...prev, donor_id: d.id }));
+                            setDonorSearch(formatDonorLabel(d));
+                            setDonorError('');
+                            setDonorDropdownOpen(false);
+                          }}
+                          className={`w-full text-left px-3 py-2 text-xs hover:bg-emerald-50 flex items-center justify-between gap-2 ${
+                            selected ? 'bg-emerald-50 font-semibold text-emerald-900' : 'text-slate-700'
+                          }`}
+                        >
+                          <span className="truncate">{d.display_name}</span>
+                          {(d.city || d.state) && (
+                            <span className="text-[11px] text-slate-400 shrink-0">
+                              {[d.city, d.state].filter(Boolean).join(', ')}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+              {donorError && (
+                <p className="mt-1 text-[11px] font-medium text-rose-600">{donorError}</p>
+              )}
             </div>
             <div>
               <label className={labelCls}>Designated Fund</label>
@@ -213,7 +341,7 @@ export const DonationFormModal: React.FC<{
                 type="number"
                 required={!isInKind}
                 min="0"
-                step="0.01"
+                step="1"
                 className={inputCls}
                 value={isInKind && form.amount === 0 ? '' : form.amount}
                 placeholder={isInKind ? 'Optional (no $ value)' : undefined}
@@ -399,7 +527,7 @@ export const DonationFormModal: React.FC<{
                   <input
                     type="number"
                     min="0"
-                    step="0.01"
+                    step="100"
                     className={inputCls}
                     value={form.goods_services_value}
                     onChange={(e) =>
@@ -515,6 +643,25 @@ export const DonationFormModal: React.FC<{
         </form>
       )}
     </Modal>
+
+    <ConfirmModal
+      open={Boolean(duplicateMatch)}
+      title="Possible Duplicate Donation"
+      danger={false}
+      message={
+        duplicateMatch
+          ? `A matching donation already exists in the Ledger:\n• Donor: ${duplicateMatch.donor_display_name}\n• Date: ${formatDateDisplay(duplicateMatch.donation_date)}\n• Amount: ${formatCurrency(duplicateMatch.amount, sym)}\n• Details: ${duplicateMatch.fund_name || 'No Fund'} • ${duplicateMatch.payment_method}${duplicateMatch.receipt_number ? ` • Receipt ${duplicateMatch.receipt_number}` : ''}\n\nPlease confirm this donation is not a duplicate entry before saving.`
+          : ''
+      }
+      confirmLabel="Not a Duplicate — Save Donation"
+      onCancel={() => setDuplicateMatch(null)}
+      onConfirm={async () => {
+        setDuplicateMatch(null);
+        await onSave(form, editingDonation?.id);
+        onClose();
+      }}
+    />
+    </>
   );
 };
 
@@ -534,6 +681,8 @@ export const DonationsView: React.FC<{
   onExportCsv: () => Promise<void>;
   onExportPdf: (filename: string) => Promise<void>;
   onPrint: () => Promise<void>;
+  initialEditingDonation?: Donation | null;
+  onClearInitialEditingDonation?: () => void;
 }> = ({
   donations,
   donors,
@@ -545,6 +694,8 @@ export const DonationsView: React.FC<{
   onExportCsv,
   onExportPdf,
   onPrint,
+  initialEditingDonation,
+  onClearInitialEditingDonation,
 }) => {
   const [search, setSearch] = useState('');
   const [fundFilter, setFundFilter] = useState('All');
@@ -555,9 +706,30 @@ export const DonationsView: React.FC<{
   const [formOpen, setFormOpen] = useState(false);
   const [editingDonation, setEditingDonation] = useState<Donation | null>(null);
   const [letterDonation, setLetterDonation] = useState<Donation | null>(null);
+
+  React.useEffect(() => {
+    if (initialEditingDonation) {
+      setEditingDonation(initialEditingDonation);
+      setFormOpen(true);
+      onClearInitialEditingDonation?.();
+    }
+  }, [initialEditingDonation, onClearInitialEditingDonation]);
   const [deleteTarget, setDeleteTarget] = useState<Donation | null>(null);
+  type DonationSortKey = 'date' | 'donor' | 'fund' | 'method' | 'amount' | 'thank_you';
+  const [sortKey, setSortKey] = useState<DonationSortKey>('date');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+
+  const toggleSort = (key: DonationSortKey) => {
+    if (sortKey === key) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      setSortDir(key === 'date' || key === 'amount' ? 'desc' : 'asc');
+    }
+  };
 
   const sym = org.currency_symbol || '$';
+  const donorById = new Map(donors.map((d) => [d.id, d]));
 
   const filtered = donations.filter((dn) => {
     if (fundFilter !== 'All' && String(dn.fund_id || '') !== fundFilter) return false;
@@ -565,20 +737,17 @@ export const DonationsView: React.FC<{
     if (startDate && dn.donation_date < startDate) return false;
     if (endDate && dn.donation_date > endDate) return false;
     if (search.trim()) {
-      const q = search.toLowerCase();
-      const hay = [
-        dn.donor_display_name,
-        dn.fund_name,
-        dn.receipt_number,
-        dn.reference_number,
-        dn.campaign_name,
-        dn.payment_method,
-        dn.in_kind_description,
-        dn.tribute_name,
+      const q = search.trim().toLowerCase();
+      const donor = donorById.get(dn.donor_id);
+      const candidates = [
+        donor?.first_name,
+        donor?.last_name,
+        donor?.organization_name,
+        donor?.display_name || dn.donor_display_name,
       ]
-        .join(' ')
-        .toLowerCase();
-      if (!hay.includes(q)) return false;
+        .filter((val): val is string => Boolean(val))
+        .map((val) => val.trim().toLowerCase());
+      if (!candidates.some((val) => val.startsWith(q))) return false;
     }
     return true;
   });
@@ -586,9 +755,27 @@ export const DonationsView: React.FC<{
   const totalAmount = filtered.reduce((acc, d) => acc + d.amount, 0);
   const pendingCount = filtered.filter((d) => d.thank_you_status === 'Pending').length;
 
+  const sorted = [...filtered].sort((a, b) => {
+    let cmp = 0;
+    if (sortKey === 'date') {
+      cmp = (a.donation_date || '').localeCompare(b.donation_date || '') || a.id - b.id;
+    } else if (sortKey === 'donor') {
+      cmp = (a.donor_display_name || '').localeCompare(b.donor_display_name || '');
+    } else if (sortKey === 'fund') {
+      cmp = (a.fund_name || '').localeCompare(b.fund_name || '');
+    } else if (sortKey === 'method') {
+      cmp = (a.payment_method || '').localeCompare(b.payment_method || '');
+    } else if (sortKey === 'amount') {
+      cmp = (a.amount || 0) - (b.amount || 0);
+    } else if (sortKey === 'thank_you') {
+      cmp = (a.thank_you_status || '').localeCompare(b.thank_you_status || '');
+    }
+    return sortDir === 'asc' ? cmp : -cmp;
+  });
+
   return (
-    <div className="space-y-5">
-      <div className="no-print flex flex-wrap items-center justify-between gap-4">
+    <div className="flex flex-col h-full min-h-0 gap-5">
+      <div className="no-print flex flex-wrap items-center justify-between gap-4 shrink-0">
         <div>
           <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
             <HeartHandshake className="w-5 h-5 text-emerald-600" />
@@ -614,7 +801,7 @@ export const DonationsView: React.FC<{
       </div>
 
       {/* Filters */}
-      <div className="no-print bg-white rounded-xl border border-slate-200 p-4 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+      <div className="no-print bg-white rounded-xl border border-slate-200 p-4 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 shrink-0">
         <div className="lg:col-span-2 relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
@@ -663,7 +850,7 @@ export const DonationsView: React.FC<{
       </div>
 
       {/* Summary Strip */}
-      <div className="no-print flex flex-wrap items-center justify-between gap-4 bg-emerald-950 text-white rounded-xl px-5 py-3 text-xs">
+      <div className="no-print flex flex-wrap items-center justify-between gap-4 bg-emerald-950 text-white rounded-xl px-5 py-3 text-xs shrink-0">
         <div className="flex flex-wrap items-center gap-6">
           <span>
             Showing <strong>{filtered.length}</strong> donation{filtered.length === 1 ? '' : 's'}
@@ -693,29 +880,83 @@ export const DonationsView: React.FC<{
       </div>
 
       {/* Table */}
-      <div className="no-print bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+      <div className="no-print bg-white rounded-xl border border-slate-200 shadow-xs flex-1 min-h-0 flex flex-col overflow-hidden">
+        <div className="flex-1 overflow-auto">
           <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase">
+            <thead className={getTableHeaderClass(org.table_header_theme, true)}>
               <tr>
-                <th className="px-4 py-3">Date / Receipt</th>
-                <th className="px-4 py-3">Donor</th>
-                <th className="px-4 py-3">Fund &amp; Campaign</th>
-                <th className="px-4 py-3">Method</th>
-                <th className="px-4 py-3 text-right">Amount</th>
-                <th className="px-4 py-3">Thank-You Status</th>
+                <th className="px-4 py-3">
+                  <button
+                    type="button"
+                    onClick={() => toggleSort('date')}
+                    className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase"
+                  >
+                    Date / Receipt
+                    <SortIndicator active={sortKey === 'date'} dir={sortDir} />
+                  </button>
+                </th>
+                <th className="px-4 py-3">
+                  <button
+                    type="button"
+                    onClick={() => toggleSort('donor')}
+                    className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase"
+                  >
+                    Donor
+                    <SortIndicator active={sortKey === 'donor'} dir={sortDir} />
+                  </button>
+                </th>
+                <th className="px-4 py-3">
+                  <button
+                    type="button"
+                    onClick={() => toggleSort('fund')}
+                    className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase"
+                  >
+                    Fund &amp; Campaign
+                    <SortIndicator active={sortKey === 'fund'} dir={sortDir} />
+                  </button>
+                </th>
+                <th className="px-4 py-3">
+                  <button
+                    type="button"
+                    onClick={() => toggleSort('method')}
+                    className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase"
+                  >
+                    Method
+                    <SortIndicator active={sortKey === 'method'} dir={sortDir} />
+                  </button>
+                </th>
+                <th className="px-4 py-3 text-right">
+                  <button
+                    type="button"
+                    onClick={() => toggleSort('amount')}
+                    className="inline-flex items-center justify-end hover:opacity-80 cursor-pointer select-none uppercase"
+                  >
+                    Amount
+                    <SortIndicator active={sortKey === 'amount'} dir={sortDir} />
+                  </button>
+                </th>
+                <th className="px-4 py-3">
+                  <button
+                    type="button"
+                    onClick={() => toggleSort('thank_you')}
+                    className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase"
+                  >
+                    Thank-You Status
+                    <SortIndicator active={sortKey === 'thank_you'} dir={sortDir} />
+                  </button>
+                </th>
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filtered.length === 0 ? (
+              {sorted.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
                     No donations match your current filter criteria.
                   </td>
                 </tr>
               ) : (
-                filtered.map((dn) => (
+                sorted.map((dn) => (
                   <tr key={dn.id} className="hover:bg-slate-50/80 transition">
                     <td className="px-4 py-3 whitespace-nowrap">
                       <div className="font-medium text-slate-900 text-xs">
@@ -841,7 +1082,7 @@ export const DonationsView: React.FC<{
 
       {/* Printable Single Letter Overlay when open */}
       {letterDonation && (
-        <div className="bg-white rounded-xl border border-slate-300 shadow-lg p-8 max-w-3xl mx-auto">
+        <div className="thank-you-letter-page bg-white rounded-xl border border-slate-300 shadow-lg p-8 max-w-3xl mx-auto">
           <div className="no-print flex flex-wrap items-center justify-between gap-2 pb-5 mb-6 border-b border-slate-200">
             <div>
               <span className="text-xs font-bold uppercase text-emerald-700">
@@ -915,6 +1156,7 @@ export const DonationsView: React.FC<{
         open={formOpen}
         editingDonation={editingDonation}
         donors={donors}
+        existingDonations={donations}
         funds={funds}
         org={org}
         onClose={() => setFormOpen(false)}

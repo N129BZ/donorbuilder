@@ -19,10 +19,11 @@ import type {
   CommunityContact,
   CommunityContactInput,
   CommunityStatus,
+  OrgSettings,
 } from '../../shared/types';
 import { toCsvString } from '../../shared/formatters';
 import { api } from '../api';
-import { ConfirmModal, inputCls, labelCls, Modal } from '../components/ui';
+import { ConfirmModal, getTableHeaderClass, inputCls, labelCls, Modal, SortIndicator } from '../components/ui';
 
 export const COMMUNITY_CATEGORIES: CommunityCategory[] = [
   'Chamber Member',
@@ -421,11 +422,13 @@ export const CommunityContactFormModal: React.FC<{
 
 export const CommunityDirectoryView: React.FC<{
   contacts: CommunityContact[];
+  org?: OrgSettings;
+  isAdmin?: boolean;
   onSaveContact: (input: CommunityContactInput, id?: number) => Promise<void>;
   onDeleteContact: (id: number) => Promise<void>;
   onPromoteToDonor: (id: number) => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', msg: string) => void;
-}> = ({ contacts, onSaveContact, onDeleteContact, onPromoteToDonor, onNotify }) => {
+}> = ({ contacts, org, isAdmin = false, onSaveContact, onDeleteContact, onPromoteToDonor, onNotify }) => {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('Active');
@@ -521,9 +524,41 @@ export const CommunityDirectoryView: React.FC<{
   ).length;
   const chamberCount = contacts.filter((c) => c.category === 'Chamber Member').length;
 
+  type CommunitySortKey = 'name' | 'category' | 'contact' | 'location' | 'optin' | 'status';
+  const [sortKey, setSortKey] = useState<CommunitySortKey>('name');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+
+  const toggleSort = (key: CommunitySortKey) => {
+    if (sortKey === key) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    else {
+      setSortKey(key);
+      setSortDir('asc');
+    }
+  };
+
+  const sorted = [...filtered].sort((a, b) => {
+    let cmp = 0;
+    if (sortKey === 'name') {
+      const na = a.organization_name || `${a.first_name} ${a.last_name}`.trim();
+      const nb = b.organization_name || `${b.first_name} ${b.last_name}`.trim();
+      cmp = na.localeCompare(nb);
+    } else if (sortKey === 'category') {
+      cmp = (a.category || '').localeCompare(b.category || '');
+    } else if (sortKey === 'contact') {
+      cmp = `${a.email} ${a.phone}`.localeCompare(`${b.email} ${b.phone}`);
+    } else if (sortKey === 'location') {
+      cmp = `${a.city} ${a.state}`.localeCompare(`${b.city} ${b.state}`);
+    } else if (sortKey === 'optin') {
+      cmp = (a.opt_in_email ? 1 : 0) + (a.opt_in_mail ? 1 : 0) - ((b.opt_in_email ? 1 : 0) + (b.opt_in_mail ? 1 : 0));
+    } else if (sortKey === 'status') {
+      cmp = (a.status || '').localeCompare(b.status || '');
+    }
+    return sortDir === 'asc' ? cmp : -cmp;
+  });
+
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="flex flex-col h-full min-h-0 gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-4 shrink-0">
         <div>
           <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
             <Building2 className="w-5 h-5 text-emerald-600" />
@@ -544,8 +579,10 @@ export const CommunityDirectoryView: React.FC<{
           </button>
           <button
             type="button"
+            disabled={!isAdmin}
             onClick={handleExportNewsletterEmailsCsv}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50"
+            title={isAdmin ? 'Export Newsletter Emails CSV' : 'Administrator privileges required to export data'}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Download className="w-3.5 h-3.5 text-slate-500" />
             Export Newsletter Emails
@@ -565,7 +602,7 @@ export const CommunityDirectoryView: React.FC<{
       </div>
 
       {/* Summary Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 shrink-0">
         <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
           <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
             Total Community Contacts
@@ -589,7 +626,7 @@ export const CommunityDirectoryView: React.FC<{
       </div>
 
       {/* Filters */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-wrap items-center gap-3">
+      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-wrap items-center gap-3 shrink-0">
         <div className="relative flex-1 min-w-[220px]">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
@@ -635,29 +672,53 @@ export const CommunityDirectoryView: React.FC<{
       </div>
 
       {/* Directory Table */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+      <div className="bg-white rounded-xl border border-slate-200 shadow-xs flex-1 min-h-0 flex flex-col overflow-hidden">
+        <div className="flex-1 overflow-auto">
           <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                <th className="py-3 px-4">Organization / Contact</th>
-                <th className="py-3 px-4">Category</th>
-                <th className="py-3 px-4">Email &amp; Phone</th>
-                <th className="py-3 px-4">Location</th>
-                <th className="py-3 px-4">Opt-In</th>
-                <th className="py-3 px-4">Status</th>
+            <thead className={getTableHeaderClass(org?.table_header_theme, true)}>
+              <tr>
+                <th className="py-3 px-4">
+                  <button type="button" onClick={() => toggleSort('name')} className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase">
+                    Organization / Contact <SortIndicator active={sortKey === 'name'} dir={sortDir} />
+                  </button>
+                </th>
+                <th className="py-3 px-4">
+                  <button type="button" onClick={() => toggleSort('category')} className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase">
+                    Category <SortIndicator active={sortKey === 'category'} dir={sortDir} />
+                  </button>
+                </th>
+                <th className="py-3 px-4">
+                  <button type="button" onClick={() => toggleSort('contact')} className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase">
+                    Email &amp; Phone <SortIndicator active={sortKey === 'contact'} dir={sortDir} />
+                  </button>
+                </th>
+                <th className="py-3 px-4">
+                  <button type="button" onClick={() => toggleSort('location')} className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase">
+                    Location <SortIndicator active={sortKey === 'location'} dir={sortDir} />
+                  </button>
+                </th>
+                <th className="py-3 px-4">
+                  <button type="button" onClick={() => toggleSort('optin')} className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase">
+                    Opt-In <SortIndicator active={sortKey === 'optin'} dir={sortDir} />
+                  </button>
+                </th>
+                <th className="py-3 px-4">
+                  <button type="button" onClick={() => toggleSort('status')} className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase">
+                    Status <SortIndicator active={sortKey === 'status'} dir={sortDir} />
+                  </button>
+                </th>
                 <th className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
-              {filtered.length === 0 ? (
+              {sorted.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-slate-400">
                     No community contacts match your current filters.
                   </td>
                 </tr>
               ) : (
-                filtered.map((c) => {
+                sorted.map((c) => {
                   const personName = [c.first_name, c.last_name].filter(Boolean).join(' ');
                   return (
                     <tr key={c.id} className="hover:bg-slate-50/80 transition">

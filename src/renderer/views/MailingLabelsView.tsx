@@ -19,7 +19,7 @@ import {
 import type { Fund, MailingRecipient, OrgSettings } from '../../shared/types';
 import { toCsvString } from '../../shared/formatters';
 import { api } from '../api';
-import { inputCls, labelCls } from '../components/ui';
+import { inputCls, labelCls, TABLE_HEADER_THEMES } from '../components/ui';
 
 type LabelPresetId =
   | 'avery-5160'
@@ -109,13 +109,14 @@ const PRESETS: Record<LabelPresetId, LabelPreset> = {
 export const MailingLabelsView: React.FC<{
   funds: Fund[];
   org: OrgSettings;
+  isAdmin?: boolean;
   onExportPdf: (
     filename: string,
     options?: { landscape?: boolean; noMargins?: boolean }
   ) => Promise<void>;
   onPrint: (options?: { noMargins?: boolean; landscape?: boolean }) => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', msg: string) => void;
-}> = ({ funds, org, onExportPdf, onPrint, onNotify }) => {
+}> = ({ funds, org, isAdmin = false, onExportPdf, onPrint, onNotify }) => {
   const [presetId, setPresetId] = useState<LabelPresetId>('avery-5160');
   const [audience, setAudience] = useState<'donors' | 'grantors' | 'both' | 'community' | 'all'>('donors');
   const [donorTier, setDonorTier] = useState('All');
@@ -254,6 +255,8 @@ export const MailingLabelsView: React.FC<{
 
   const preset = PRESETS[presetId];
   const perSheet = preset.cols * preset.rows;
+  const headerTheme =
+    TABLE_HEADER_THEMES[org.table_header_theme || 'emerald'] || TABLE_HEADER_THEMES.emerald;
 
   const activeRecipients = recipients.filter((r) => !excludedKeys.has(r.key));
 
@@ -339,11 +342,16 @@ export const MailingLabelsView: React.FC<{
           <button
             type="button"
             disabled={activeRecipients.length === 0}
-            onClick={handleExportCsv}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 disabled:opacity-40"
+            onClick={() =>
+              onPrint({
+                noMargins: true,
+                landscape: Boolean(preset.isEnvelope),
+              })
+            }
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-40"
           >
-            <Download className="w-3.5 h-3.5" />
-            Export Mailing CSV
+            <Printer className="w-4 h-4" />
+            Print ({activeRecipients.length} Labels)
           </button>
           <button
             type="button"
@@ -362,17 +370,13 @@ export const MailingLabelsView: React.FC<{
           </button>
           <button
             type="button"
-            disabled={activeRecipients.length === 0}
-            onClick={() =>
-              onPrint({
-                noMargins: true,
-                landscape: Boolean(preset.isEnvelope),
-              })
-            }
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-40"
+            disabled={!isAdmin || activeRecipients.length === 0}
+            onClick={handleExportCsv}
+            title={isAdmin ? 'Export Mailing CSV' : 'Administrator privileges required to export data'}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            <Printer className="w-4 h-4" />
-            Print ({activeRecipients.length} Labels)
+            <Download className="w-3.5 h-3.5" />
+            Export Mailing CSV
           </button>
         </div>
       </div>
@@ -525,10 +529,10 @@ export const MailingLabelsView: React.FC<{
         </div>
 
         {/* Print Alignment & Fine Position Calibration */}
-        <div className="bg-slate-50/90 rounded-xl border border-slate-200 p-3.5 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-              <MoveVertical className="w-3.5 h-3.5 text-emerald-600" />
+        <div className="bg-slate-50/90 rounded-xl border border-slate-200 overflow-hidden">
+          <div className={`px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 ${headerTheme.headerClass}`}>
+            <span className="text-xs font-bold flex items-center gap-1.5">
+              <MoveVertical className="w-3.5 h-3.5" />
               Label Text Vertical &amp; Horizontal Positioning (Saved for {preset.name.split(' (')[0]})
             </span>
             {(calibration.verticalAlign !== 'center' ||
@@ -543,7 +547,7 @@ export const MailingLabelsView: React.FC<{
                       horizontalOffsetIn: 0,
                     })
                   }
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 hover:text-slate-900 bg-white border border-slate-300 px-2.5 py-1 rounded-lg"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 hover:text-slate-900 bg-white border border-slate-300 px-2.5 py-1 rounded-lg"
                 >
                   <RotateCcw className="w-3 h-3" />
                   Reset Position
@@ -551,6 +555,7 @@ export const MailingLabelsView: React.FC<{
               )}
           </div>
 
+          <div className="p-3.5">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             {/* Vertical Anchor inside Label */}
             <div>
@@ -685,6 +690,7 @@ export const MailingLabelsView: React.FC<{
                 </button>
               </div>
             </div>
+          </div>
           </div>
         </div>
 

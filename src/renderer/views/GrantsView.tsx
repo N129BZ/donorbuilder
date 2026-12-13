@@ -20,7 +20,7 @@ import type {
   OrgSettings,
 } from '../../shared/types';
 import { formatCurrency, formatDateDisplay } from '../../shared/formatters';
-import { ConfirmModal, GrantStatusBadge, inputCls, labelCls, Modal } from '../components/ui';
+import { ConfirmModal, getTableHeaderClass, GrantStatusBadge, inputCls, labelCls, Modal, SortIndicator } from '../components/ui';
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
@@ -233,7 +233,7 @@ export const GrantFormModal: React.FC<{
               <input
                 type="number"
                 min="0"
-                step="0.01"
+                step="100"
                 className={inputCls}
                 value={form.amount_requested}
                 onChange={(e) =>
@@ -246,7 +246,7 @@ export const GrantFormModal: React.FC<{
               <input
                 type="number"
                 min="0"
-                step="0.01"
+                step="100"
                 className={inputCls}
                 value={form.amount_awarded}
                 onChange={(e) =>
@@ -259,7 +259,7 @@ export const GrantFormModal: React.FC<{
               <input
                 type="number"
                 min="0"
-                step="0.01"
+                step="100"
                 className={inputCls}
                 value={form.match_required}
                 onChange={(e) =>
@@ -433,6 +433,7 @@ export const GrantsView: React.FC<{
   onCreateGrantPayment: (input: GrantPaymentInput) => Promise<void>;
   onDeleteGrantPayment: (id: number) => Promise<void>;
   onExportCsv: () => Promise<void>;
+  isAdmin?: boolean;
 }> = ({
   grants,
   grantPayments,
@@ -444,6 +445,7 @@ export const GrantsView: React.FC<{
   onCreateGrantPayment,
   onDeleteGrantPayment,
   onExportCsv,
+  isAdmin = false,
 }) => {
   const [tab, setTab] = useState<'all' | 'pipeline' | 'awarded' | 'payments'>('all');
   const [search, setSearch] = useState('');
@@ -456,10 +458,15 @@ export const GrantsView: React.FC<{
   // Payment form inside Grant Disbursements modal
   const [payDate, setPayDate] = useState(todayIso());
   const [payAmount, setPayAmount] = useState(10000);
-  const [payMethod, setPayMethod] = useState('ACH / Wire Transfer');
+  const [payMethod, setPayMethod] = useState('ACH/Wire Transfer');
   const [payRef, setPayRef] = useState('');
   const [payThankYou, setPayThankYou] = useState(true);
+  const [payMarkCompleted, setPayMarkCompleted] = useState(false);
   const [payNotes, setPayNotes] = useState('');
+
+  React.useEffect(() => {
+    setPayMarkCompleted(managingPaymentsGrant?.status === 'Completed');
+  }, [managingPaymentsGrant]);
 
   const sym = org.currency_symbol || '$';
 
@@ -507,9 +514,54 @@ export const GrantsView: React.FC<{
     ? grantPayments.filter((p) => p.grant_id === activeGrantForModal.id)
     : [];
 
+  type GrantSortKey = 'title' | 'status' | 'dates' | 'requested' | 'awarded' | 'received';
+  const [grantSortKey, setGrantSortKey] = useState<GrantSortKey>('dates');
+  const [grantSortDir, setGrantSortDir] = useState<'asc' | 'desc'>('desc');
+  const toggleGrantSort = (key: GrantSortKey) => {
+    if (grantSortKey === key) setGrantSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    else {
+      setGrantSortKey(key);
+      setGrantSortDir(key === 'title' || key === 'status' ? 'asc' : 'desc');
+    }
+  };
+
+  type PaymentSortKey = 'date' | 'grantor' | 'method' | 'amount' | 'notes';
+  const [paySortKey, setPaySortKey] = useState<PaymentSortKey>('date');
+  const [paySortDir, setPaySortDir] = useState<'asc' | 'desc'>('desc');
+  const togglePaySort = (key: PaymentSortKey) => {
+    if (paySortKey === key) setPaySortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    else {
+      setPaySortKey(key);
+      setPaySortDir(key === 'date' || key === 'amount' ? 'desc' : 'asc');
+    }
+  };
+
+  const sortedGrants = [...filteredGrants].sort((a, b) => {
+    let cmp = 0;
+    if (grantSortKey === 'title') cmp = (a.grant_title || '').localeCompare(b.grant_title || '');
+    else if (grantSortKey === 'status') cmp = (a.status || '').localeCompare(b.status || '');
+    else if (grantSortKey === 'dates')
+      cmp = (a.application_date || a.deadline_date || '').localeCompare(b.application_date || b.deadline_date || '');
+    else if (grantSortKey === 'requested') cmp = (a.amount_requested || 0) - (b.amount_requested || 0);
+    else if (grantSortKey === 'awarded') cmp = (a.amount_awarded || 0) - (b.amount_awarded || 0);
+    else if (grantSortKey === 'received') cmp = (a.amount_received || 0) - (b.amount_received || 0);
+    return grantSortDir === 'asc' ? cmp : -cmp;
+  });
+
+  const sortedPayments = [...grantPayments].sort((a, b) => {
+    let cmp = 0;
+    if (paySortKey === 'date') cmp = (a.payment_date || '').localeCompare(b.payment_date || '');
+    else if (paySortKey === 'grantor')
+      cmp = `${a.grantor_name} ${a.grant_title}`.localeCompare(`${b.grantor_name} ${b.grant_title}`);
+    else if (paySortKey === 'method') cmp = (a.payment_method || '').localeCompare(b.payment_method || '');
+    else if (paySortKey === 'amount') cmp = (a.amount || 0) - (b.amount || 0);
+    else if (paySortKey === 'notes') cmp = (a.notes || '').localeCompare(b.notes || '');
+    return paySortDir === 'asc' ? cmp : -cmp;
+  });
+
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="flex flex-col h-full min-h-0 gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-4 shrink-0">
         <div>
           <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
             <Award className="w-5 h-5 text-indigo-600" />
@@ -522,8 +574,10 @@ export const GrantsView: React.FC<{
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            disabled={!isAdmin}
             onClick={onExportCsv}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50"
+            title={isAdmin ? 'Export Grants CSV' : 'Administrator privileges required to export data'}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Download className="w-3.5 h-3.5" />
             Export Grants CSV
@@ -543,7 +597,7 @@ export const GrantsView: React.FC<{
       </div>
 
       {/* Summary KPIs */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 shrink-0">
         <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
           <span className="text-xs font-semibold uppercase text-slate-500">
             Pending Pipeline Requested
@@ -579,7 +633,7 @@ export const GrantsView: React.FC<{
       </div>
 
       {/* Tabs + Search */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="inline-flex rounded-lg bg-slate-100 p-1">
           {[
             { id: 'all', label: `All Applications (${grants.length})` },
@@ -630,27 +684,48 @@ export const GrantsView: React.FC<{
 
       {tab === 'payments' ? (
         /* Disbursements Received Ledger */
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+        <div className="bg-white rounded-xl border border-slate-200 shadow-xs flex-1 min-h-0 flex flex-col overflow-hidden">
+          <div className="flex-1 overflow-auto">
           <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase">
+            <thead className={getTableHeaderClass(org.table_header_theme, true)}>
               <tr>
-                <th className="px-4 py-3">Date Received</th>
-                <th className="px-4 py-3">Grantor &amp; Grant Title</th>
-                <th className="px-4 py-3">Method / Reference</th>
-                <th className="px-4 py-3 text-right">Disbursement Amount</th>
-                <th className="px-4 py-3">Notes</th>
+                <th className="px-4 py-3">
+                  <button type="button" onClick={() => togglePaySort('date')} className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase">
+                    Date Received <SortIndicator active={paySortKey === 'date'} dir={paySortDir} />
+                  </button>
+                </th>
+                <th className="px-4 py-3">
+                  <button type="button" onClick={() => togglePaySort('grantor')} className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase">
+                    Grantor &amp; Grant Title <SortIndicator active={paySortKey === 'grantor'} dir={paySortDir} />
+                  </button>
+                </th>
+                <th className="px-4 py-3">
+                  <button type="button" onClick={() => togglePaySort('method')} className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase">
+                    Method / Reference <SortIndicator active={paySortKey === 'method'} dir={paySortDir} />
+                  </button>
+                </th>
+                <th className="px-4 py-3 text-right">
+                  <button type="button" onClick={() => togglePaySort('amount')} className="inline-flex items-center justify-end hover:opacity-80 cursor-pointer select-none uppercase">
+                    Disbursement Amount <SortIndicator active={paySortKey === 'amount'} dir={paySortDir} />
+                  </button>
+                </th>
+                <th className="px-4 py-3">
+                  <button type="button" onClick={() => togglePaySort('notes')} className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase">
+                    Notes <SortIndicator active={paySortKey === 'notes'} dir={paySortDir} />
+                  </button>
+                </th>
                 <th className="px-4 py-3 text-right">Remove</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {grantPayments.length === 0 ? (
+              {sortedPayments.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
                     No grant payment disbursements recorded yet.
                   </td>
                 </tr>
               ) : (
-                grantPayments.map((gp) => (
+                sortedPayments.map((gp) => (
                   <tr key={gp.id} className="hover:bg-slate-50">
                     <td className="px-4 py-3 text-xs font-medium text-slate-800 whitespace-nowrap">
                       {formatDateDisplay(gp.payment_date)}
@@ -688,32 +763,57 @@ export const GrantsView: React.FC<{
               )}
             </tbody>
           </table>
+          </div>
         </div>
       ) : (
         /* Grant Applications & Awards Table */
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-          <div className="overflow-x-auto">
+        <div className="bg-white rounded-xl border border-slate-200 shadow-xs flex-1 min-h-0 flex flex-col overflow-hidden">
+          <div className="flex-1 overflow-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase">
+              <thead className={getTableHeaderClass(org.table_header_theme, true)}>
                 <tr>
-                  <th className="px-4 py-3">Grant Title &amp; Grantor</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Key Dates</th>
-                  <th className="px-4 py-3 text-right">Requested</th>
-                  <th className="px-4 py-3 text-right">Awarded</th>
-                  <th className="px-4 py-3 text-right">Received</th>
+                  <th className="px-4 py-3">
+                    <button type="button" onClick={() => toggleGrantSort('title')} className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase">
+                      Grant Title &amp; Grantor <SortIndicator active={grantSortKey === 'title'} dir={grantSortDir} />
+                    </button>
+                  </th>
+                  <th className="px-4 py-3">
+                    <button type="button" onClick={() => toggleGrantSort('status')} className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase">
+                      Status <SortIndicator active={grantSortKey === 'status'} dir={grantSortDir} />
+                    </button>
+                  </th>
+                  <th className="px-4 py-3">
+                    <button type="button" onClick={() => toggleGrantSort('dates')} className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase">
+                      Key Dates <SortIndicator active={grantSortKey === 'dates'} dir={grantSortDir} />
+                    </button>
+                  </th>
+                  <th className="px-4 py-3 text-right">
+                    <button type="button" onClick={() => toggleGrantSort('requested')} className="inline-flex items-center justify-end hover:opacity-80 cursor-pointer select-none uppercase">
+                      Requested <SortIndicator active={grantSortKey === 'requested'} dir={grantSortDir} />
+                    </button>
+                  </th>
+                  <th className="px-4 py-3 text-right">
+                    <button type="button" onClick={() => toggleGrantSort('awarded')} className="inline-flex items-center justify-end hover:opacity-80 cursor-pointer select-none uppercase">
+                      Awarded <SortIndicator active={grantSortKey === 'awarded'} dir={grantSortDir} />
+                    </button>
+                  </th>
+                  <th className="px-4 py-3 text-right">
+                    <button type="button" onClick={() => toggleGrantSort('received')} className="inline-flex items-center justify-end hover:opacity-80 cursor-pointer select-none uppercase">
+                      Received <SortIndicator active={grantSortKey === 'received'} dir={grantSortDir} />
+                    </button>
+                  </th>
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredGrants.length === 0 ? (
+                {sortedGrants.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
                       No grant applications match the selected filter.
                     </td>
                   </tr>
                 ) : (
-                  filteredGrants.map((g) => (
+                  sortedGrants.map((g) => (
                     <tr key={g.id} className="hover:bg-slate-50/80 transition">
                       <td className="px-4 py-3">
                         <div className="font-semibold text-slate-900">{g.grant_title}</div>
@@ -836,6 +936,30 @@ export const GrantsView: React.FC<{
                   thank_you_date: payThankYou ? payDate : '',
                   notes: payNotes,
                 });
+                if (payMarkCompleted && activeGrantForModal.status !== 'Completed') {
+                  await onSaveGrant(
+                    {
+                      grantor_id: activeGrantForModal.grantor_id,
+                      fund_id: activeGrantForModal.fund_id,
+                      grant_title: activeGrantForModal.grant_title,
+                      grant_number: activeGrantForModal.grant_number,
+                      program_area: activeGrantForModal.program_area,
+                      status: 'Completed',
+                      amount_requested: activeGrantForModal.amount_requested,
+                      amount_awarded: activeGrantForModal.amount_awarded,
+                      loi_due_date: activeGrantForModal.loi_due_date,
+                      application_deadline: activeGrantForModal.application_deadline,
+                      submitted_date: activeGrantForModal.submitted_date,
+                      decision_date: activeGrantForModal.decision_date,
+                      start_date: activeGrantForModal.start_date,
+                      end_date: activeGrantForModal.end_date,
+                      next_report_due_date: activeGrantForModal.next_report_due_date,
+                      lead_writer: activeGrantForModal.lead_writer,
+                      notes: activeGrantForModal.notes,
+                    },
+                    activeGrantForModal.id
+                  );
+                }
                 setPayRef('');
                 setPayNotes('');
               }}
@@ -861,7 +985,7 @@ export const GrantsView: React.FC<{
                     type="number"
                     required
                     min="0.01"
-                    step="0.01"
+                    step="100"
                     className={inputCls}
                     value={payAmount}
                     onChange={(e) => setPayAmount(Number(e.target.value))}
@@ -869,11 +993,14 @@ export const GrantsView: React.FC<{
                 </div>
                 <div>
                   <label className={labelCls}>Method</label>
-                  <input
+                  <select
                     className={inputCls}
                     value={payMethod}
                     onChange={(e) => setPayMethod(e.target.value)}
-                  />
+                  >
+                    <option value="Check">Check</option>
+                    <option value="ACH/Wire Transfer">ACH/Wire Transfer</option>
+                  </select>
                 </div>
                 <div>
                   <label className={labelCls}>Check / Wire Ref #</label>
@@ -901,6 +1028,15 @@ export const GrantsView: React.FC<{
                   />
                   Acknowledgment Sent
                 </label>
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={payMarkCompleted}
+                    onChange={(e) => setPayMarkCompleted(e.target.checked)}
+                    className="rounded border-slate-300 text-emerald-600"
+                  />
+                  Completed / Closed
+                </label>
                 <button
                   type="submit"
                   className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
@@ -916,7 +1052,7 @@ export const GrantsView: React.FC<{
               </h4>
               <div className="border border-slate-200 rounded-xl overflow-hidden">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-slate-500 font-semibold uppercase">
+                  <thead className={getTableHeaderClass(org.table_header_theme)}>
                     <tr>
                       <th className="px-3 py-2.5">Date</th>
                       <th className="px-3 py-2.5">Method / Ref</th>

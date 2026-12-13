@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   Users,
@@ -17,13 +17,13 @@ import {
   ZoomOut,
   Building2,
   LogOut,
-  KeyRound,
-  UserCircle2,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import type {
   AdminStatus,
+  AppUser,
   AppView,
-  AuthUser,
   CommunityContact,
   CommunityContactInput,
   CsvImportTarget,
@@ -48,10 +48,9 @@ import type {
 import { toCsvString } from '../shared/formatters';
 import { api, AppInfo } from './api';
 import { Modal, ToastMessage, ToastStack } from './components/ui';
-import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { ImportCenterModal } from './components/ImportCenterModal';
-import { LoginView } from './views/LoginView';
 import { WelcomeOnboardingView } from './views/WelcomeOnboardingView';
+import { LoginView } from './views/LoginView';
 import { AdminConsoleView } from './views/AdminConsoleView';
 import { DashboardView } from './views/DashboardView';
 import { DonorFormModal, DonorsView } from './views/DonorsView';
@@ -86,8 +85,19 @@ const fallbackOrg: OrgSettings = {
   signatory_title: '',
   thank_you_template: '',
   tax_statement_boilerplate: '',
+  document_header_template: '',
+  tax_statement_body_template: '',
+  tax_statement_footer_template: '',
+  tax_statement_table_font_size: 10,
+  tax_statement_table_header_font_size: 10,
+  document_top_margin_in: 0.75,
+  document_bottom_margin_in: 0.75,
+  document_header_font_size: 12,
+  thank_you_body_font_size: 14,
+  tax_statement_body_font_size: 14,
+  document_footer_font_size: 12,
   thank_you_logo_enabled: true,
-  thank_you_logo_url: './images/HLHFH-logo.png',
+  thank_you_logo_url: './images/donorbuilder-icon.svg',
   thank_you_logo_position: 'top-left',
   thank_you_logo_height: 56,
   thank_you_logo_offset_x: 0,
@@ -100,16 +110,13 @@ const fallbackOrg: OrgSettings = {
   default_donation_fund_id: null,
   fiscal_year_start_month: 1,
   currency_symbol: '$',
+  table_header_theme: 'emerald',
   org_initialized: false,
 };
 
 export const App: React.FC = () => {
-  const [authChecked, setAuthChecked] = useState(false);
-  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
-  const [needsAuthSetup, setNeedsAuthSetup] = useState(false);
-  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
-
   const [initialLoaded, setInitialLoaded] = useState(false);
+  const [currentUser, setCurrentUser] = useState<AppUser | null>(null);
   const [view, setView] = useState<AppView>('dashboard');
   const [org, setOrg] = useState<OrgSettings>(fallbackOrg);
   const [adminStatus, setAdminStatus] = useState<AdminStatus>({
@@ -120,6 +127,7 @@ export const App: React.FC = () => {
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [zoomFactor, setZoomFactor] = useState<number>(1.0);
+  const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [donors, setDonors] = useState<Donor[]>([]);
   const [donations, setDonations] = useState<Donation[]>([]);
   const [funds, setFunds] = useState<Fund[]>([]);
@@ -132,6 +140,7 @@ export const App: React.FC = () => {
   const [quickDonorOpen, setQuickDonorOpen] = useState(false);
   const [quickDonationOpen, setQuickDonationOpen] = useState(false);
   const [preselectedDonorId, setPreselectedDonorId] = useState<number | null>(null);
+  const [editingDonationFromQueue, setEditingDonationFromQueue] = useState<Donation | null>(null);
   const [quickGrantorOpen, setQuickGrantorOpen] = useState(false);
   const [quickGrantOpen, setQuickGrantOpen] = useState(false);
   const [quickCommunityOpen, setQuickCommunityOpen] = useState(false);
@@ -169,6 +178,7 @@ export const App: React.FC = () => {
   const refreshAll = useCallback(async () => {
     try {
       const [
+        userData,
         orgData,
         adminData,
         infoData,
@@ -181,6 +191,7 @@ export const App: React.FC = () => {
         grantPaymentsData,
         communityData,
       ] = await Promise.all([
+        api.getCurrentUser(),
         api.getOrgSettings(),
         api.getAdminStatus(),
         api.getAppInfo(),
@@ -193,6 +204,7 @@ export const App: React.FC = () => {
         api.listGrantPayments(),
         api.listCommunityContacts({ status: 'All' }),
       ]);
+      setCurrentUser(userData);
       setOrg(orgData);
       setAdminStatus(adminData);
       setAppInfo(infoData);
@@ -213,57 +225,32 @@ export const App: React.FC = () => {
   }, [notify]);
 
   useEffect(() => {
-    let active = true;
-    api
-      .getAuthStatus()
-      .then((status) => {
-        if (!active) return;
-        setCurrentUser(status.authenticated ? status.user : null);
-        setNeedsAuthSetup(status.needsSetup);
-        setAuthChecked(true);
-      })
-      .catch(() => {
-        if (!active) return;
-        setCurrentUser(null);
-        setAuthChecked(true);
-      });
-
-    const unsubUnauth = api.onUnauthorized(() => {
-      setCurrentUser(null);
-      setInitialLoaded(false);
-    });
-
-    return () => {
-      active = false;
-      unsubUnauth();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!currentUser) return;
     refreshAll();
     const unsubDb = api.onDatabaseChanged(() => {
       refreshAll();
     });
     return unsubDb;
-  }, [currentUser, refreshAll]);
-
-  const handleLogout = useCallback(async () => {
-    try {
-      await api.logout();
-    } catch {
-      // Ignore network errors on logout
-    }
-    setCurrentUser(null);
-    setInitialLoaded(false);
-    setAdminSettingsAuthorized(false);
-    setView('dashboard');
-  }, []);
+  }, [refreshAll]);
 
   useEffect(() => {
     api.getZoomFactor().then(setZoomFactor).catch(() => { });
+    api.getTheme().then(setTheme).catch(() => { });
     return api.onZoomChanged(setZoomFactor);
   }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+  }, [theme]);
+
+  const handleToggleTheme = useCallback(async () => {
+    const next: 'light' | 'dark' = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    try {
+      await api.setTheme(next);
+    } catch {
+      // Ignore if running outside Electron
+    }
+  }, [theme]);
 
   const handleSetZoom = useCallback(async (nextFactor: number) => {
     try {
@@ -622,6 +609,10 @@ export const App: React.FC = () => {
     const unsubscribe = api.onMenuCommand((cmd) => {
       if (cmd.type === 'navigate') {
         setHighlightAdminZeroOut(false);
+        if ((cmd.view === 'admin' || cmd.view === 'settings') && currentUser?.role !== 'admin') {
+          notify('error', 'Administrator privileges are required to access Admin Console.');
+          return;
+        }
         if (cmd.view === 'csv-mapper') {
           setCsvMapperReturnView((curr) =>
             curr === 'csv-mapper' ? 'dashboard' : curr
@@ -646,10 +637,25 @@ export const App: React.FC = () => {
         } else if (cmd.modal === 'import-center') {
           setImportCenterOpen(true);
         } else if (cmd.modal === 'admin-zero-out') {
+          if (currentUser?.role !== 'admin') {
+            notify('error', 'Administrator privileges are required to access Admin Console.');
+            return;
+          }
           setHighlightAdminZeroOut(true);
           setView('admin');
         } else if (cmd.modal === 'about') setAboutOpen(true);
       } else if (cmd.type === 'action') {
+        const isAdminUser = currentUser?.role === 'admin';
+        if (
+          !isAdminUser &&
+          (cmd.action === 'backup-db' ||
+            cmd.action === 'export-json-archive' ||
+            cmd.action === 'export-donations-csv' ||
+            cmd.action === 'export-grants-csv')
+        ) {
+          notify('error', 'Administrator privileges are required to export data.');
+          return;
+        }
         if (cmd.action === 'backup-db') handleBackupDb();
         else if (cmd.action === 'import-donations-csv') handleImportDonationsCsv();
         else if (cmd.action === 'import-grants-csv') handleImportGrantsCsv();
@@ -675,38 +681,60 @@ export const App: React.FC = () => {
   ]);
 
   // CRUD Mutations
-  const handleSaveDonor = async (input: DonorInput, id?: number) => {
-    if (id) {
-      await api.updateDonor(id, input);
-      notify('success', 'Donor profile updated');
-    } else {
-      await api.createDonor(input);
-      notify('success', 'New donor created');
+  const busyCountRef = useRef(0);
+  const withWaitCursor = useCallback(async <T,>(fn: () => Promise<T>): Promise<T> => {
+    busyCountRef.current += 1;
+    document.body.classList.add('app-busy');
+    try {
+      return await fn();
+    } finally {
+      busyCountRef.current = Math.max(0, busyCountRef.current - 1);
+      if (busyCountRef.current === 0) {
+        document.body.classList.remove('app-busy');
+      }
     }
-    await refreshAll();
+  }, []);
+
+  const handleSaveDonor = async (input: DonorInput, id?: number) => {
+    await withWaitCursor(async () => {
+      if (id) {
+        await api.updateDonor(id, input);
+        notify('success', 'Donor profile updated');
+      } else {
+        await api.createDonor(input);
+        notify('success', 'New donor created');
+      }
+      await refreshAll();
+    });
   };
 
   const handleDeleteDonor = async (id: number) => {
-    await api.deleteDonor(id);
-    notify('info', 'Donor deleted');
-    await refreshAll();
+    await withWaitCursor(async () => {
+      await api.deleteDonor(id);
+      notify('info', 'Donor deleted');
+      await refreshAll();
+    });
   };
 
   const handleSaveDonation = async (input: DonationInput, id?: number) => {
-    if (id) {
-      await api.updateDonation(id, input);
-      notify('success', 'Donation updated');
-    } else {
-      await api.createDonation(input);
-      notify('success', 'Donation recorded');
-    }
-    await refreshAll();
+    await withWaitCursor(async () => {
+      if (id) {
+        await api.updateDonation(id, input);
+        notify('success', 'Donation updated');
+      } else {
+        await api.createDonation(input);
+        notify('success', 'Donation recorded');
+      }
+      await refreshAll();
+    });
   };
 
   const handleDeleteDonation = async (id: number) => {
-    await api.deleteDonation(id);
-    notify('info', 'Donation removed');
-    await refreshAll();
+    await withWaitCursor(async () => {
+      await api.deleteDonation(id);
+      notify('info', 'Donation removed');
+      await refreshAll();
+    });
   };
 
   const handleMarkThankYouSent = async (
@@ -715,104 +743,128 @@ export const App: React.FC = () => {
     method: ThankYouMethod,
     sentBy: string
   ) => {
-    const count = await api.markThankYouSent(ids, sentDate, method, sentBy);
-    notify('success', `Marked ${count} thank-you letter${count === 1 ? '' : 's'} as sent`);
-    await refreshAll();
+    await withWaitCursor(async () => {
+      const count = await api.markThankYouSent(ids, sentDate, method, sentBy);
+      notify('success', `Marked ${count} thank-you letter${count === 1 ? '' : 's'} as sent`);
+      await refreshAll();
+    });
   };
 
   const handleSaveGrantor = async (input: GrantorInput, id?: number) => {
-    if (id) {
-      await api.updateGrantor(id, input);
-      notify('success', 'Grantor organization updated');
-    } else {
-      await api.createGrantor(input);
-      notify('success', 'Grantor organization added');
-    }
-    await refreshAll();
+    await withWaitCursor(async () => {
+      if (id) {
+        await api.updateGrantor(id, input);
+        notify('success', 'Grantor organization updated');
+      } else {
+        await api.createGrantor(input);
+        notify('success', 'Grantor organization added');
+      }
+      await refreshAll();
+    });
   };
 
   const handleDeleteGrantor = async (id: number) => {
-    await api.deleteGrantor(id);
-    notify('info', 'Grantor organization deleted');
-    await refreshAll();
+    await withWaitCursor(async () => {
+      await api.deleteGrantor(id);
+      notify('info', 'Grantor organization deleted');
+      await refreshAll();
+    });
   };
 
   const handleSaveGrant = async (input: GrantApplicationInput, id?: number) => {
-    if (id) {
-      await api.updateGrantApplication(id, input);
-      notify('success', 'Grant record updated');
-    } else {
-      await api.createGrantApplication(input);
-      notify('success', 'Grant application created');
-    }
-    await refreshAll();
+    await withWaitCursor(async () => {
+      if (id) {
+        await api.updateGrantApplication(id, input);
+        notify('success', 'Grant record updated');
+      } else {
+        await api.createGrantApplication(input);
+        notify('success', 'Grant application created');
+      }
+      await refreshAll();
+    });
   };
 
   const handleDeleteGrant = async (id: number) => {
-    await api.deleteGrantApplication(id);
-    notify('info', 'Grant application deleted');
-    await refreshAll();
+    await withWaitCursor(async () => {
+      await api.deleteGrantApplication(id);
+      notify('info', 'Grant application deleted');
+      await refreshAll();
+    });
   };
 
   const handleCreateGrantPayment = async (input: GrantPaymentInput) => {
-    await api.createGrantPayment(input);
-    notify('success', 'Grant payment disbursement recorded');
-    await refreshAll();
+    await withWaitCursor(async () => {
+      await api.createGrantPayment(input);
+      notify('success', 'Grant payment disbursement recorded');
+      await refreshAll();
+    });
   };
 
   const handleDeleteGrantPayment = async (id: number) => {
-    await api.deleteGrantPayment(id);
-    notify('info', 'Grant disbursement removed');
-    await refreshAll();
+    await withWaitCursor(async () => {
+      await api.deleteGrantPayment(id);
+      notify('info', 'Grant disbursement removed');
+      await refreshAll();
+    });
   };
 
   const handleSaveFund = async (input: FundInput, id?: number) => {
-    if (id) {
-      await api.updateFund(id, input);
-      notify('success', 'Fund updated');
-    } else {
-      await api.createFund(input);
-      notify('success', 'Fund created');
-    }
-    await refreshAll();
+    await withWaitCursor(async () => {
+      if (id) {
+        await api.updateFund(id, input);
+        notify('success', 'Fund updated');
+      } else {
+        await api.createFund(input);
+        notify('success', 'Fund created');
+      }
+      await refreshAll();
+    });
   };
 
   const handleDeleteFund = async (id: number) => {
-    await api.deleteFund(id);
-    notify('info', 'Fund removed');
-    await refreshAll();
+    await withWaitCursor(async () => {
+      await api.deleteFund(id);
+      notify('info', 'Fund removed');
+      await refreshAll();
+    });
   };
 
   const handleSaveCommunityContact = async (
     input: CommunityContactInput,
     id?: number
   ) => {
-    if (id) {
-      await api.updateCommunityContact(id, input);
-      notify('success', 'Community contact updated');
-    } else {
-      await api.createCommunityContact(input);
-      notify('success', 'Community contact added');
-    }
-    await refreshAll();
+    await withWaitCursor(async () => {
+      if (id) {
+        await api.updateCommunityContact(id, input);
+        notify('success', 'Community contact updated');
+      } else {
+        await api.createCommunityContact(input);
+        notify('success', 'Community contact added');
+      }
+      await refreshAll();
+    });
   };
 
   const handleDeleteCommunityContact = async (id: number) => {
-    await api.deleteCommunityContact(id);
-    notify('info', 'Community contact deleted');
-    await refreshAll();
+    await withWaitCursor(async () => {
+      await api.deleteCommunityContact(id);
+      notify('info', 'Community contact deleted');
+      await refreshAll();
+    });
   };
 
   const handlePromoteCommunityContact = async (id: number) => {
-    const donor = await api.promoteCommunityContactToDonor(id);
-    notify('success', `Created donor profile for "${donor.display_name}"`);
-    await refreshAll();
+    await withWaitCursor(async () => {
+      const donor = await api.promoteCommunityContactToDonor(id);
+      notify('success', `Created donor profile for "${donor.display_name}"`);
+      await refreshAll();
+    });
   };
 
-  if (!authChecked) {
+  if (!initialLoaded) {
     return (
       <div className="h-screen w-screen flex items-center justify-center bg-slate-50 text-slate-500 text-sm">
-        Checking authentication...
+        Opening DonorBuilder database...
       </div>
     );
   }
@@ -821,11 +873,10 @@ export const App: React.FC = () => {
     return (
       <>
         <LoginView
-          needsSetup={needsAuthSetup}
-          onAuthenticated={(user) => {
-            setNeedsAuthSetup(false);
-            setInitialLoaded(false);
+          adminStatus={adminStatus}
+          onLoginSuccess={(user) => {
             setCurrentUser(user);
+            refreshAll();
           }}
         />
         <ToastStack
@@ -833,14 +884,6 @@ export const App: React.FC = () => {
           onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
         />
       </>
-    );
-  }
-
-  if (!initialLoaded) {
-    return (
-      <div className="h-screen w-screen flex items-center justify-center bg-slate-50 text-slate-500 text-sm">
-        Opening DonorBuilder database...
-      </div>
     );
   }
 
@@ -996,16 +1039,20 @@ export const App: React.FC = () => {
           },
         ],
       },
-      {
-        label: 'Administration (Restricted)',
-        items: [
-          {
-            id: 'admin',
-            title: 'Admin Console',
-            icon: <ShieldAlert className="w-4 h-4" />,
-          },
-        ],
-      },
+      ...(currentUser.role === 'admin'
+        ? [
+            {
+              label: 'Administration (Restricted)',
+              items: [
+                {
+                  id: 'admin' as AppView,
+                  title: 'Admin Console',
+                  icon: <ShieldAlert className="w-4 h-4" />,
+                },
+              ],
+            },
+          ]
+        : []),
     ];
 
   return (
@@ -1083,16 +1130,43 @@ export const App: React.FC = () => {
           ))}
         </nav>
 
-        <div className="p-3 border-t border-slate-800 text-[11px] text-slate-400 flex items-center justify-between">
-          <span className="truncate">{org.org_name || 'Unconfigured Org'}</span>
-          <button
-            type="button"
-            onClick={() => setAboutOpen(true)}
-            className="p-1 text-slate-400 hover:text-white rounded"
-            title="About & Keyboard Shortcuts"
-          >
-            <HelpCircle className="w-4 h-4" />
-          </button>
+        <div className="p-3 border-t border-slate-800 space-y-2">
+          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-300">
+            <div className="min-w-0">
+              <div className="font-semibold text-white truncate">{currentUser.display_name}</div>
+              <div className="text-[10px] text-slate-400 truncate">
+                @{currentUser.username} •{' '}
+                <span className={currentUser.role === 'admin' ? 'text-rose-400 font-semibold' : 'text-emerald-400'}>
+                  {currentUser.role === 'admin' ? 'Admin' : 'User'}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                await api.logout();
+                setCurrentUser(null);
+                setAdminSettingsAuthorized(false);
+                setView('dashboard');
+              }}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-medium shrink-0"
+              title="Sign Out"
+            >
+              <LogOut className="w-3 h-3" />
+              Sign Out
+            </button>
+          </div>
+          <div className="text-[11px] text-slate-400 flex items-center justify-between">
+            <span className="truncate">{org.org_name || 'Unconfigured Org'}</span>
+            <button
+              type="button"
+              onClick={() => setAboutOpen(true)}
+              className="p-1 text-slate-400 hover:text-white rounded"
+              title="About & Keyboard Shortcuts"
+            >
+              <HelpCircle className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -1109,6 +1183,27 @@ export const App: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2">
+            {/* Light / Dark Theme Toggle */}
+            <button
+              type="button"
+              onClick={handleToggleTheme}
+              title={theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
+              aria-label="Toggle Light/Dark Theme"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 text-xs font-medium transition"
+            >
+              {theme === 'dark' ? (
+                <>
+                  <Sun className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Light</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="w-3.5 h-3.5 text-slate-600" />
+                  <span>Dark</span>
+                </>
+              )}
+            </button>
+
             {/* Accessibility Zoom Controls */}
             <div
               className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 text-slate-700 text-xs"
@@ -1231,34 +1326,6 @@ export const App: React.FC = () => {
                 </div>
               )}
             </div>
-
-            {/* Signed-In User & Account Actions */}
-            <div className="h-5 w-px bg-slate-200 mx-1" />
-            <div className="inline-flex items-center gap-1.5 text-xs text-slate-600">
-              <UserCircle2 className="w-4 h-4 text-slate-400" />
-              <span className="font-semibold text-slate-700 max-w-[9rem] truncate">
-                {currentUser.display_name || currentUser.username}
-              </span>
-              <button
-                type="button"
-                onClick={() => setChangePasswordOpen(true)}
-                title="Change Password"
-                aria-label="Change Password"
-                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition"
-              >
-                <KeyRound className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={handleLogout}
-                title="Sign Out"
-                aria-label="Sign Out"
-                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-slate-600 hover:text-rose-700 hover:bg-rose-50 transition font-medium"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>Sign Out</span>
-              </button>
-            </div>
           </div>
         </header>
 
@@ -1311,6 +1378,8 @@ export const App: React.FC = () => {
               onExportCsv={handleExportDonationsCsv}
               onExportPdf={handleExportPdf}
               onPrint={handlePrint}
+              initialEditingDonation={editingDonationFromQueue}
+              onClearInitialEditingDonation={() => setEditingDonationFromQueue(null)}
             />
           )}
 
@@ -1319,13 +1388,20 @@ export const App: React.FC = () => {
               donations={donations}
               org={org}
               onUpdateOrg={async (updated) => {
-                const next = await api.updateOrgSettings(updated);
-                setOrg(next);
-                notify('success', 'Thank-you letter logo settings saved');
+                await withWaitCursor(async () => {
+                  const next = await api.updateOrgSettings(updated);
+                  setOrg(next);
+                  notify('success', 'Thank-you letter logo settings saved');
+                });
               }}
               onMarkSent={handleMarkThankYouSent}
               onExportPdf={handleExportPdf}
               onPrint={handlePrint}
+              onEditDonation={(donation) => {
+                setEditingDonationFromQueue(donation);
+                setView('donations');
+              }}
+              onDeleteDonation={handleDeleteDonation}
             />
           )}
 
@@ -1355,12 +1431,15 @@ export const App: React.FC = () => {
               onCreateGrantPayment={handleCreateGrantPayment}
               onDeleteGrantPayment={handleDeleteGrantPayment}
               onExportCsv={handleExportGrantsCsv}
+              isAdmin={currentUser.role === 'admin'}
             />
           )}
 
           {view === 'community' && (
             <CommunityDirectoryView
               contacts={communityContacts}
+              org={org}
+              isAdmin={currentUser.role === 'admin'}
               onSaveContact={handleSaveCommunityContact}
               onDeleteContact={handleDeleteCommunityContact}
               onPromoteToDonor={handlePromoteCommunityContact}
@@ -1393,6 +1472,7 @@ export const App: React.FC = () => {
             <ReportsView
               donors={donors}
               org={org}
+              isAdmin={currentUser.role === 'admin'}
               onExportPdf={handleExportPdf}
               onPrint={handlePrint}
               onNotify={notify}
@@ -1403,20 +1483,23 @@ export const App: React.FC = () => {
             <MailingLabelsView
               funds={funds}
               org={org}
+              isAdmin={currentUser.role === 'admin'}
               onExportPdf={handleExportPdf}
               onPrint={handlePrint}
               onNotify={notify}
             />
           )}
 
-          {view === 'settings' && adminSettingsAuthorized && (
+          {currentUser.role === 'admin' && view === 'settings' && adminSettingsAuthorized && (
             <SettingsView
               org={org}
               appInfo={appInfo}
               onSaveOrg={async (updated) => {
-                const next = await api.updateOrgSettings(updated);
-                setOrg(next);
-                notify('success', 'Organization settings saved');
+                await withWaitCursor(async () => {
+                  const next = await api.updateOrgSettings(updated);
+                  setOrg(next);
+                  notify('success', 'Organization settings saved');
+                });
               }}
               onBackupDb={handleBackupDb}
               onExportJsonArchive={handleExportJsonArchive}
@@ -1428,11 +1511,12 @@ export const App: React.FC = () => {
             />
           )}
 
-          {(view === 'admin' || (view === 'settings' && !adminSettingsAuthorized)) && (
+          {currentUser.role === 'admin' &&
+            (view === 'admin' || (view === 'settings' && !adminSettingsAuthorized)) && (
             <AdminConsoleView
+              currentUser={currentUser}
               adminStatus={adminStatus}
               appInfo={appInfo}
-              currentUser={currentUser}
               highlightZeroOut={highlightAdminZeroOut}
               onBackupDb={handleBackupDb}
               onExportJsonArchive={handleExportJsonArchive}
@@ -1519,6 +1603,7 @@ export const App: React.FC = () => {
         editingDonation={null}
         preselectedDonorId={preselectedDonorId}
         donors={donors}
+        existingDonations={donations}
         funds={funds}
         org={org}
         onClose={() => setQuickDonationOpen(false)}
@@ -1546,8 +1631,8 @@ export const App: React.FC = () => {
       {/* About & Shortcuts Modal */}
       <Modal
         open={aboutOpen}
-        title="About DonorBuilder Web — Donation & Grant Management"
-        subtitle="Client-server web application (Express + SQLite)"
+        title="About DonorBuilder — Donation & Grant Management"
+        subtitle="Desktop software for Linux and Windows"
         maxWidthClass="max-w-lg"
         onClose={() => setAboutOpen(false)}
       >
@@ -1559,9 +1644,9 @@ export const App: React.FC = () => {
               className="w-10 h-10 rounded-xl shadow-xs shrink-0"
             />
             <p>
-              <strong>DonorBuilder Web</strong> provides self-hosted, local-network stewardship
-              tracking for non-profit organizations — powered by an Express API server, React UI,
-              and built-in SQLite database with zero reliance on external cloud servers.
+              <strong>DonorBuilder</strong> provides 100% offline, self-contained stewardship tracking
+              for non-profit organizations — powered by an embedded Chromium GUI and built-in SQLite
+              database with zero reliance on external web browsers or cloud servers.
             </p>
           </div>
           <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200 space-y-1.5">
@@ -1577,7 +1662,7 @@ export const App: React.FC = () => {
           </div>
           {appInfo && (
             <div className="text-[11px] text-slate-400">
-              Version {appInfo.version} • Node {appInfo.nodeVersion} • Database:{' '}
+              Version {appInfo.version} • Electron {appInfo.electronVersion} • Database:{' '}
               {appInfo.dbPath}
             </div>
           )}
@@ -1587,16 +1672,6 @@ export const App: React.FC = () => {
       <ToastStack
         toasts={toasts}
         onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
-      />
-
-      <ChangePasswordModal
-        open={changePasswordOpen}
-        username={currentUser.username}
-        onClose={() => setChangePasswordOpen(false)}
-        onSuccess={() => {
-          setChangePasswordOpen(false);
-          notify('success', 'Password updated successfully');
-        }}
       />
     </div>
   );

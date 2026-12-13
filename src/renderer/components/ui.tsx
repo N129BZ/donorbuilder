@@ -1,6 +1,68 @@
 import React from 'react';
-import { X, AlertTriangle, CheckCircle2, Info } from 'lucide-react';
-import type { GrantStatus, ThankYouStatus } from '../../shared/types';
+import { X, AlertTriangle, CheckCircle2, Info, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react';
+import type { GrantStatus, TableHeaderTheme, ThankYouStatus } from '../../shared/types';
+import { formatDateDisplay } from '../../shared/formatters';
+
+export const TABLE_HEADER_THEMES: Record<
+  TableHeaderTheme,
+  { label: string; headerClass: string; swatchBg: string; swatchText: string }
+> = {
+  emerald: {
+    label: 'Emerald Green (Default)',
+    headerClass: 'bg-emerald-600 border-b border-emerald-700 text-white',
+    swatchBg: 'bg-emerald-600',
+    swatchText: 'text-white',
+  },
+  'slate-light': {
+    label: 'Classic Slate Light',
+    headerClass: 'bg-slate-50 border-b border-slate-200 text-slate-600',
+    swatchBg: 'bg-slate-100',
+    swatchText: 'text-slate-700',
+  },
+  'slate-dark': {
+    label: 'Charcoal Slate',
+    headerClass: 'bg-slate-800 border-b border-slate-900 text-white',
+    swatchBg: 'bg-slate-800',
+    swatchText: 'text-white',
+  },
+  navy: {
+    label: 'Deep Navy',
+    headerClass: 'bg-blue-900 border-b border-blue-950 text-white',
+    swatchBg: 'bg-blue-900',
+    swatchText: 'text-white',
+  },
+  teal: {
+    label: 'Ocean Teal',
+    headerClass: 'bg-teal-600 border-b border-teal-700 text-white',
+    swatchBg: 'bg-teal-600',
+    swatchText: 'text-white',
+  },
+  rose: {
+    label: 'Warm Rose',
+    headerClass: 'bg-rose-600 border-b border-rose-700 text-white',
+    swatchBg: 'bg-rose-600',
+    swatchText: 'text-white',
+  },
+};
+
+export function getTableHeaderClass(theme?: TableHeaderTheme, sticky = false): string {
+  const entry = TABLE_HEADER_THEMES[theme || 'emerald'] || TABLE_HEADER_THEMES.emerald;
+  return `${sticky ? 'sticky top-0 z-10 ' : ''}${entry.headerClass} text-xs font-semibold uppercase`;
+}
+
+export const SortIndicator: React.FC<{ active: boolean; dir: 'asc' | 'desc' }> = ({
+  active,
+  dir,
+}) =>
+  active ? (
+    dir === 'asc' ? (
+      <ArrowUp className="no-print w-3.5 h-3.5 inline ml-1 opacity-95 shrink-0" />
+    ) : (
+      <ArrowDown className="no-print w-3.5 h-3.5 inline ml-1 opacity-95 shrink-0" />
+    )
+  ) : (
+    <ArrowUpDown className="no-print w-3.5 h-3.5 inline ml-1 opacity-45 shrink-0" />
+  );
 
 export interface ToastMessage {
   id: number;
@@ -29,7 +91,7 @@ export const Modal: React.FC<{
         <div className="flex items-start justify-between px-6 py-4 border-b border-slate-200 bg-slate-50/80">
           <div>
             <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
-            {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
+            {subtitle && <p className="text-xs text-slate-900 mt-0.5">{subtitle}</p>}
           </div>
           <button
             type="button"
@@ -138,13 +200,14 @@ export const ThankYouBadge: React.FC<{ status: ThankYouStatus; sentDate?: string
   sentDate,
 }) => {
   if (status === 'Sent') {
+    const formattedDate = sentDate ? formatDateDisplay(sentDate) : '';
     return (
       <span
-        title={sentDate ? `Sent on ${sentDate}` : 'Sent'}
+        title={formattedDate ? `Sent on ${formattedDate}` : 'Sent'}
         className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800"
       >
         <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-        Sent {sentDate ? `(${sentDate})` : ''}
+        Sent {formattedDate ? `(${formattedDate})` : ''}
       </span>
     );
   }

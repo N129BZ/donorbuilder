@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import type { AppView, DashboardSummary, OrgSettings } from '../../shared/types';
 import { formatCurrency, formatDateDisplay } from '../../shared/formatters';
-import { GrantStatusBadge, StatCard, ThankYouBadge } from '../components/ui';
+import { getTableHeaderClass, GrantStatusBadge, StatCard, TABLE_HEADER_THEMES, ThankYouBadge } from '../components/ui';
 
 export const DashboardView: React.FC<{
   summary: DashboardSummary | null;
@@ -30,6 +30,8 @@ export const DashboardView: React.FC<{
   }
 
   const sym = org.currency_symbol || '$';
+  const headerTheme =
+    TABLE_HEADER_THEMES[org.table_header_theme || 'emerald'] || TABLE_HEADER_THEMES.emerald;
   const maxMonthly = Math.max(
     1,
     ...summary.monthlyGiving.map((m) => m.donations + m.grants)
@@ -57,18 +59,10 @@ export const DashboardView: React.FC<{
           <button
             type="button"
             onClick={() => onQuickModal('new-donor')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs transition"
           >
             <Plus className="w-4 h-4" />
             Add Donor
-          </button>
-          <button
-            type="button"
-            onClick={() => onQuickModal('new-grant')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-medium text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition"
-          >
-            <Plus className="w-4 h-4" />
-            Track Grant
           </button>
           <button
             type="button"
@@ -77,6 +71,14 @@ export const DashboardView: React.FC<{
           >
             <Plus className="w-4 h-4" />
             Record Donation
+          </button>
+          <button
+            type="button"
+            onClick={() => onQuickModal('new-grant')}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs transition"
+          >
+            <Plus className="w-4 h-4" />
+            Track Grant
           </button>
         </div>
       </div>
@@ -135,6 +137,14 @@ export const DashboardView: React.FC<{
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <StatCard
+          label="Active Donors"
+          value={String(summary.activeDonorsCount)}
+          subtext={`Lifetime gifts: ${formatCurrency(summary.totalDonationsAllTime, sym)}`}
+          icon={<Users className="w-5 h-5" />}
+          accentClass="bg-sky-100 text-sky-700"
+          onClick={() => onNavigate('donors')}
+        />
+        <StatCard
           label="Donations YTD"
           value={formatCurrency(summary.totalDonationsYTD, sym)}
           subtext={`${summary.donationCountYTD} gifts • Avg ${formatCurrency(
@@ -146,12 +156,12 @@ export const DashboardView: React.FC<{
           onClick={() => onNavigate('donations')}
         />
         <StatCard
-          label="Active Donors"
-          value={String(summary.activeDonorsCount)}
-          subtext={`Lifetime gifts: ${formatCurrency(summary.totalDonationsAllTime, sym)}`}
-          icon={<Users className="w-5 h-5" />}
-          accentClass="bg-sky-100 text-sky-700"
-          onClick={() => onNavigate('donors')}
+          label="Active Grant Pipeline"
+          value={String(summary.activeGrantApplicationsCount)}
+          subtext={`${formatCurrency(summary.pipelinePendingRequested, sym)} in pending proposals`}
+          icon={<Landmark className="w-5 h-5" />}
+          accentClass="bg-violet-100 text-violet-700"
+          onClick={() => onNavigate('grants')}
         />
         <StatCard
           label="Grants Awarded / Received"
@@ -160,14 +170,6 @@ export const DashboardView: React.FC<{
             } grantors`}
           icon={<Award className="w-5 h-5" />}
           accentClass="bg-indigo-100 text-indigo-700"
-          onClick={() => onNavigate('grants')}
-        />
-        <StatCard
-          label="Active Grant Pipeline"
-          value={String(summary.activeGrantApplicationsCount)}
-          subtext={`${formatCurrency(summary.pipelinePendingRequested, sym)} in pending proposals`}
-          icon={<Landmark className="w-5 h-5" />}
-          accentClass="bg-violet-100 text-violet-700"
           onClick={() => onNavigate('grants')}
         />
       </div>
@@ -282,19 +284,19 @@ export const DashboardView: React.FC<{
       {/* Bottom Row: Recent Donations & Grant Deadlines */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-          <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
-            <h2 className="text-sm font-bold text-slate-900">Recent Donations</h2>
+          <div className={`flex items-center justify-between px-5 py-4 ${headerTheme.headerClass}`}>
+            <h2 className="text-sm font-bold">Recent Donations</h2>
             <button
               type="button"
               onClick={() => onNavigate('donations')}
-              className="text-xs font-semibold text-emerald-700 hover:text-emerald-800"
+              className="text-xs font-semibold hover:opacity-80"
             >
               View All →
             </button>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 text-xs font-semibold text-slate-500 uppercase">
+              <thead className={getTableHeaderClass(org.table_header_theme)}>
                 <tr>
                   <th className="px-4 py-2.5">Date</th>
                   <th className="px-4 py-2.5">Donor</th>
@@ -336,22 +338,22 @@ export const DashboardView: React.FC<{
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-          <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
-            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-              <CalendarClock className="w-4 h-4 text-indigo-600" />
+          <div className={`flex items-center justify-between px-5 py-4 ${headerTheme.headerClass}`}>
+            <h2 className="text-sm font-bold flex items-center gap-1.5">
+              <CalendarClock className="w-4 h-4" />
               Active Grants &amp; Upcoming Deadlines
             </h2>
             <button
               type="button"
               onClick={() => onNavigate('grants')}
-              className="text-xs font-semibold text-indigo-700 hover:text-indigo-800"
+              className="text-xs font-semibold hover:opacity-80"
             >
               Open Grants →
             </button>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 text-xs font-semibold text-slate-500 uppercase">
+              <thead className={getTableHeaderClass(org.table_header_theme)}>
                 <tr>
                   <th className="px-4 py-2.5">Grant / Grantor</th>
                   <th className="px-4 py-2.5">Status</th>

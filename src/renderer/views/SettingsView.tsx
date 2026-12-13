@@ -8,10 +8,11 @@ import {
   FileText,
   Lock,
   ArrowLeft,
+  ImagePlus,
 } from 'lucide-react';
-import type { AppView, OrgSettings } from '../../shared/types';
-import type { AppInfo } from '../api';
-import { inputCls, labelCls } from '../components/ui';
+import type { AppView, OrgSettings, TableHeaderTheme } from '../../shared/types';
+import { api, type AppInfo } from '../api';
+import { TABLE_HEADER_THEMES, inputCls, labelCls } from '../components/ui';
 
 export const SettingsView: React.FC<{
   org: OrgSettings;
@@ -31,10 +32,36 @@ export const SettingsView: React.FC<{
   onBackToAdmin,
 }) => {
     const [form, setForm] = useState<OrgSettings>(org);
+    const headerTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+    const thankYouTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+    const taxBodyTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+    const taxFooterTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+
+    const autoResizeTextarea = (el: HTMLTextAreaElement | null) => {
+      if (!el) return;
+      el.style.height = 'auto';
+      el.style.height = `${el.scrollHeight}px`;
+    };
 
     React.useEffect(() => {
       setForm(org);
     }, [org]);
+
+    React.useEffect(() => {
+      autoResizeTextarea(headerTextareaRef.current);
+    }, [form.document_header_template]);
+
+    React.useEffect(() => {
+      autoResizeTextarea(thankYouTextareaRef.current);
+    }, [form.thank_you_template]);
+
+    React.useEffect(() => {
+      autoResizeTextarea(taxBodyTextareaRef.current);
+    }, [form.tax_statement_body_template]);
+
+    React.useEffect(() => {
+      autoResizeTextarea(taxFooterTextareaRef.current);
+    }, [form.tax_statement_footer_template]);
 
     const handleSubmit = async (e: React.FormEvent) => {
       e.preventDefault();
@@ -200,6 +227,46 @@ export const SettingsView: React.FC<{
             </div>
           </div>
 
+          {/* List & Table Header Color Theme */}
+          <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Directory &amp; List Header Color
+              </h2>
+              <p className="text-xs text-slate-500">
+                Choose the color preset used for table column headers across all directories and ledgers.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+              {(Object.entries(TABLE_HEADER_THEMES) as Array<
+                [TableHeaderTheme, (typeof TABLE_HEADER_THEMES)[TableHeaderTheme]]
+              >).map(([key, theme]) => {
+                const selected = (form.table_header_theme || 'emerald') === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setForm({ ...form, table_header_theme: key })}
+                    className={`rounded-xl border p-2 text-left transition ${
+                      selected
+                        ? 'border-emerald-600 ring-2 ring-emerald-500/20 bg-emerald-50/40'
+                        : 'border-slate-200 hover:border-slate-300 bg-white'
+                    }`}
+                  >
+                    <div
+                      className={`rounded-md px-2 py-1.5 text-[10px] font-bold uppercase tracking-wide text-center ${theme.swatchBg} ${theme.swatchText}`}
+                    >
+                      Header
+                    </div>
+                    <div className="mt-1.5 text-[11px] font-semibold text-slate-700 truncate">
+                      {theme.label}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Thank-You Letter & Tax Receipt Template */}
           <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4">
             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2 border-b border-slate-100 pb-2.5">
@@ -265,12 +332,25 @@ export const SettingsView: React.FC<{
                       className={inputCls}
                       value={form.thank_you_logo_url}
                       onChange={(e) => setForm({ ...form, thank_you_logo_url: e.target.value })}
-                      placeholder="./images/HLHFH-logo.png"
+                      placeholder="./images/donorbuilder-icon.svg"
                     />
                     <button
                       type="button"
+                      onClick={async () => {
+                        const res = await api.importLogoImage();
+                        if (!res.canceled && res.logoUrl) {
+                          setForm({ ...form, thank_you_logo_url: res.logoUrl });
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-xs font-medium text-emerald-800 hover:bg-emerald-100 shrink-0"
+                    >
+                      <ImagePlus className="w-3.5 h-3.5" />
+                      Import Image...
+                    </button>
+                    <button
+                      type="button"
                       onClick={() =>
-                        setForm({ ...form, thank_you_logo_url: './images/HLHFH-logo.png' })
+                        setForm({ ...form, thank_you_logo_url: './images/donorbuilder-icon.svg' })
                       }
                       className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 shrink-0"
                     >
@@ -364,7 +444,7 @@ export const SettingsView: React.FC<{
                 {form.thank_you_signature_enabled && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     <div>
-                      <label className={labelCls}>Script Font</label>
+                      <label className={labelCls}>Signature Script Font</label>
                       <select
                         className={inputCls}
                         value={form.thank_you_signature_font || 'Great Vibes'}
@@ -385,7 +465,26 @@ export const SettingsView: React.FC<{
                       </select>
                     </div>
                     <div>
-                      <label className={labelCls}>Signature Text (Optional)</label>
+                      <label htmlFor="thank-you-signature-size" className={labelCls}>
+                        Signature Script Font Size
+                      </label>
+                      <select
+                        id="thank-you-signature-size"
+                        value={form.thank_you_signature_size || 32}
+                        onChange={(e) =>
+                          setForm({ ...form, thank_you_signature_size: Number(e.target.value) })
+                        }
+                        className={inputCls}
+                      >
+                        {[20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 44, 48, 52, 56].map((sz) => (
+                          <option key={sz} value={sz}>
+                            {sz}px
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className={labelCls}>Signature Script Text (Optional)</label>
                       <input
                         className={inputCls}
                         value={form.thank_you_signature_text || ''}
@@ -396,23 +495,7 @@ export const SettingsView: React.FC<{
                       />
                     </div>
                     <div>
-                      <label className={labelCls}>
-                        Signature Size ({form.thank_you_signature_size || 32}px)
-                      </label>
-                      <input
-                        type="range"
-                        min={20}
-                        max={56}
-                        step={2}
-                        value={form.thank_you_signature_size || 32}
-                        onChange={(e) =>
-                          setForm({ ...form, thank_you_signature_size: Number(e.target.value) })
-                        }
-                        className="w-full accent-emerald-600 mt-1"
-                      />
-                    </div>
-                    <div>
-                      <label className={labelCls}>Signature Color</label>
+                      <label className={labelCls}>Signature Script Font Color</label>
                       <div className="flex items-center gap-1.5 mt-1">
                         {[
                           { hex: '#1e3a8a', label: 'Dark Blue' },
@@ -452,7 +535,128 @@ export const SettingsView: React.FC<{
             </div>
 
             <div>
-              <label className={labelCls}>Thank-You Letter Body Template</label>
+              <div className="flex flex-wrap items-center justify-between gap-4 mb-1">
+                <label className={`${labelCls} mb-0`}>
+                  Shared Document Header Template (Thank-You Letters &amp; Year-End Statements)
+                </label>
+                <div className="flex flex-wrap items-center gap-4">
+                  <div className="flex items-center gap-2">
+                    <label
+                      htmlFor="document-header-font-size"
+                      className="text-xs font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap"
+                    >
+                      Font Size
+                    </label>
+                    <select
+                      id="document-header-font-size"
+                      value={form.document_header_font_size ?? 12}
+                      onChange={(e) =>
+                        setForm({ ...form, document_header_font_size: Number(e.target.value) })
+                      }
+                      className="px-2 py-1 text-xs rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    >
+                      {[8, 9, 10, 11, 12, 13, 14, 15, 16, 18].map((sz) => (
+                        <option key={sz} value={sz}>
+                          {sz}px
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label
+                      htmlFor="document-top-margin-in"
+                      className="text-xs font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap"
+                    >
+                      Top Margin
+                    </label>
+                    <input
+                      id="document-top-margin-in"
+                      type="number"
+                      min={0}
+                      max={4}
+                      step={0.05}
+                      value={form.document_top_margin_in ?? 0.75}
+                      onChange={(e) => {
+                        const val = parseFloat(e.target.value);
+                        setForm({
+                          ...form,
+                          document_top_margin_in: Number.isFinite(val)
+                            ? Math.max(0, Math.min(4, val))
+                            : 0,
+                        });
+                      }}
+                      className="w-20 px-2 py-1 text-xs rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                    <span className="text-xs text-slate-500 dark:text-slate-400">in</span>
+                  </div>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5 mb-2">
+                {[
+                  '{{org_name}}',
+                  '{{tagline}}',
+                  '{{address_line1}}',
+                  '{{address_line2}}',
+                  '{{city_state_zip}}',
+                  '{{phone}}',
+                  '{{email}}',
+                  '{{website}}',
+                  '{{ein}}',
+                ].map((ph) => (
+                  <button
+                    key={ph}
+                    type="button"
+                    onClick={() =>
+                      setForm({
+                        ...form,
+                        document_header_template: `${form.document_header_template || ''} ${ph}`,
+                      })
+                    }
+                    className="px-2 py-0.5 text-[11px] font-mono bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 rounded border border-slate-200"
+                    title="Click to append placeholder"
+                  >
+                    {ph}
+                  </button>
+                ))}
+              </div>
+              <textarea
+                ref={headerTextareaRef}
+                rows={4}
+                className={`${inputCls} font-mono text-xs leading-relaxed overflow-hidden resize-none`}
+                value={
+                  form.document_header_template ??
+                  '{{address_line1}}\n{{city_state_zip}}\n{{phone}}\nEIN: {{ein}}'
+                }
+                onChange={(e) => setForm({ ...form, document_header_template: e.target.value })}
+              />
+            </div>
+
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-4 mb-1">
+                <label className={`${labelCls} mb-0`}>Thank-You Letter Body Template</label>
+                <div className="flex items-center gap-2">
+                  <label
+                    htmlFor="thank-you-body-font-size"
+                    className="text-xs font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap"
+                  >
+                    Font Size
+                  </label>
+                  <select
+                    id="thank-you-body-font-size"
+                    value={form.thank_you_body_font_size ?? 14}
+                    onChange={(e) =>
+                      setForm({ ...form, thank_you_body_font_size: Number(e.target.value) })
+                    }
+                    className="px-2 py-1 text-xs rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  >
+                    {[8, 9, 10, 11, 12, 13, 14, 15, 16, 18].map((sz) => (
+                      <option key={sz} value={sz}>
+                        {sz}px
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
               <div className="flex flex-wrap gap-1.5 mb-2">
                 {mergePlaceholders.map((ph) => (
                   <button
@@ -469,10 +673,129 @@ export const SettingsView: React.FC<{
                 ))}
               </div>
               <textarea
-                rows={9}
-                className={`${inputCls} font-mono text-xs leading-relaxed`}
+                ref={thankYouTextareaRef}
+                rows={4}
+                className={`${inputCls} font-mono text-xs leading-relaxed overflow-hidden resize-none`}
                 value={form.thank_you_template}
                 onChange={(e) => setForm({ ...form, thank_you_template: e.target.value })}
+              />
+            </div>
+
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-4 mb-1">
+                <label className={`${labelCls} mb-0`}>Year-End Tax Statement Body Template</label>
+                <div className="flex flex-wrap items-center gap-4">
+                  <div className="flex items-center gap-2">
+                    <label
+                      htmlFor="tax-statement-body-font-size"
+                      className="text-xs font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap"
+                    >
+                      Body Font Size
+                    </label>
+                    <select
+                      id="tax-statement-body-font-size"
+                      value={form.tax_statement_body_font_size ?? 14}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          tax_statement_body_font_size: Number(e.target.value),
+                        })
+                      }
+                      className="px-2 py-1 text-xs rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    >
+                      {[8, 9, 10, 11, 12, 13, 14, 15, 16, 18].map((sz) => (
+                        <option key={sz} value={sz}>
+                          {sz}px
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label
+                      htmlFor="tax-statement-table-header-font-size"
+                      className="text-xs font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap"
+                    >
+                      Column Header Font Size
+                    </label>
+                    <select
+                      id="tax-statement-table-header-font-size"
+                      value={form.tax_statement_table_header_font_size ?? 10}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          tax_statement_table_header_font_size: Number(e.target.value),
+                        })
+                      }
+                      className="px-2 py-1 text-xs rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    >
+                      {[8, 9, 10, 11, 12, 13, 14].map((sz) => (
+                        <option key={sz} value={sz}>
+                          {sz}px
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label
+                      htmlFor="tax-statement-table-font-size"
+                      className="text-xs font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap"
+                    >
+                      Donations Table Font Size
+                    </label>
+                    <select
+                      id="tax-statement-table-font-size"
+                      value={form.tax_statement_table_font_size ?? 10}
+                      onChange={(e) =>
+                        setForm({ ...form, tax_statement_table_font_size: Number(e.target.value) })
+                      }
+                      className="px-2 py-1 text-xs rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    >
+                      {[8, 9, 10, 11, 12, 13, 14].map((sz) => (
+                        <option key={sz} value={sz}>
+                          {sz}px
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5 mb-2">
+                {[
+                  '{{salutation}}',
+                  '{{donor_name}}',
+                  '{{org_name}}',
+                  '{{year}}',
+                  '{{ein}}',
+                  '{{donations_table}}',
+                  '{{tax_statement}}',
+                ].map((ph) => (
+                  <button
+                    key={ph}
+                    type="button"
+                    onClick={() =>
+                      setForm({
+                        ...form,
+                        tax_statement_body_template: `${form.tax_statement_body_template || ''} ${ph}`,
+                      })
+                    }
+                    className="px-2 py-0.5 text-[11px] font-mono bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 rounded border border-slate-200"
+                    title="Click to append placeholder"
+                  >
+                    {ph}
+                  </button>
+                ))}
+              </div>
+              <textarea
+                ref={taxBodyTextareaRef}
+                rows={4}
+                className={`${inputCls} font-mono text-xs leading-relaxed overflow-hidden resize-none`}
+                value={
+                  form.tax_statement_body_template ??
+                  'Dear {{salutation}}, thank you for your generous support of {{org_name}} during {{year}}. Below is your official itemized annual contribution record for tax filing purposes.\n\n{{donations_table}}'
+                }
+                onChange={(e) =>
+                  setForm({ ...form, tax_statement_body_template: e.target.value })
+                }
               />
             </div>
 
@@ -483,6 +806,102 @@ export const SettingsView: React.FC<{
                 className={inputCls}
                 value={form.tax_statement_boilerplate}
                 onChange={(e) => setForm({ ...form, tax_statement_boilerplate: e.target.value })}
+              />
+            </div>
+
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-4 mb-1">
+                <label className={`${labelCls} mb-0`}>
+                  Shared Document Footer Template (Thank-You Letters &amp; Year-End Statements)
+                </label>
+                <div className="flex flex-wrap items-center gap-4">
+                  <div className="flex items-center gap-2">
+                    <label
+                      htmlFor="document-footer-font-size"
+                      className="text-xs font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap"
+                    >
+                      Font Size
+                    </label>
+                    <select
+                      id="document-footer-font-size"
+                      value={form.document_footer_font_size ?? 12}
+                      onChange={(e) =>
+                        setForm({ ...form, document_footer_font_size: Number(e.target.value) })
+                      }
+                      className="px-2 py-1 text-xs rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    >
+                      {[8, 9, 10, 11, 12, 13, 14, 15, 16, 18].map((sz) => (
+                        <option key={sz} value={sz}>
+                          {sz}px
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label
+                      htmlFor="document-bottom-margin-in"
+                      className="text-xs font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap"
+                    >
+                      Bottom Margin
+                    </label>
+                    <input
+                      id="document-bottom-margin-in"
+                      type="number"
+                      min={0}
+                      max={4}
+                      step={0.05}
+                      value={form.document_bottom_margin_in ?? 0.75}
+                      onChange={(e) => {
+                        const val = parseFloat(e.target.value);
+                        setForm({
+                          ...form,
+                          document_bottom_margin_in: Number.isFinite(val)
+                            ? Math.max(0, Math.min(4, val))
+                            : 0,
+                        });
+                      }}
+                      className="w-20 px-2 py-1 text-xs rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                    <span className="text-xs text-slate-500 dark:text-slate-400">in</span>
+                  </div>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5 mb-2">
+                {[
+                  '{{year}}',
+                  '{{signature}}',
+                  '{{signatory_name}}',
+                  '{{signatory_title}}',
+                  '{{org_name}}',
+                  '{{ein}}',
+                ].map((ph) => (
+                  <button
+                    key={ph}
+                    type="button"
+                    onClick={() =>
+                      setForm({
+                        ...form,
+                        tax_statement_footer_template: `${form.tax_statement_footer_template || ''} ${ph}`,
+                      })
+                    }
+                    className="px-2 py-0.5 text-[11px] font-mono bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 rounded border border-slate-200"
+                    title="Click to append placeholder"
+                  >
+                    {ph}
+                  </button>
+                ))}
+              </div>
+              <textarea
+                ref={taxFooterTextareaRef}
+                rows={4}
+                className={`${inputCls} font-mono text-xs leading-relaxed overflow-hidden resize-none`}
+                value={
+                  form.tax_statement_footer_template ??
+                  'With sincere thanks for your support in {{year}},\n\n{{signature}}\n{{signatory_name}}\n{{signatory_title}}\n{{org_name}}'
+                }
+                onChange={(e) =>
+                  setForm({ ...form, tax_statement_footer_template: e.target.value })
+                }
               />
             </div>
 

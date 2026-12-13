@@ -9,6 +9,8 @@ import {
   Image as ImageIcon,
   RotateCcw,
   Save,
+  Pencil,
+  Trash2,
 } from 'lucide-react';
 import type {
   Donation,
@@ -23,7 +25,7 @@ import {
   isUnvaluedInKindDonation,
 } from '../../shared/formatters';
 import { ThankYouLetterSheet } from '../components/ThankYouLetterSheet';
-import { inputCls, labelCls, ThankYouBadge } from '../components/ui';
+import { ConfirmModal, inputCls, labelCls, SortIndicator, ThankYouBadge, getTableHeaderClass } from '../components/ui';
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
@@ -39,9 +41,12 @@ export const ThankYouView: React.FC<{
   ) => Promise<void>;
   onExportPdf: (filename: string) => Promise<void>;
   onPrint: () => Promise<void>;
-}> = ({ donations, org, onUpdateOrg, onMarkSent, onExportPdf, onPrint }) => {
+  onEditDonation?: (donation: Donation) => void;
+  onDeleteDonation?: (id: number) => Promise<void>;
+}> = ({ donations, org, onUpdateOrg, onMarkSent, onExportPdf, onPrint, onEditDonation, onDeleteDonation }) => {
   const [filterMode, setFilterMode] = useState<'Pending' | 'Sent' | 'All'>('Pending');
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [deleteTarget, setDeleteTarget] = useState<Donation | null>(null);
   const [sentDate, setSentDate] = useState(todayIso());
   const [method, setMethod] = useState<ThankYouMethod>('Mail / Printed Letter');
   const [sentBy, setSentBy] = useState(org.signatory_name || '');
@@ -68,6 +73,18 @@ export const ThankYouView: React.FC<{
     org.thank_you_signature_color || '#1e3a8a'
   );
   const [savingLogo, setSavingLogo] = useState(false);
+  type ThankYouSortKey = 'date' | 'donor' | 'fund' | 'amount' | 'status';
+  const [sortKey, setSortKey] = useState<ThankYouSortKey>('date');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+
+  const toggleSort = (key: ThankYouSortKey) => {
+    if (sortKey === key) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      setSortDir(key === 'date' || key === 'amount' ? 'desc' : 'asc');
+    }
+  };
 
   React.useEffect(() => {
     setLogoEnabled(org.thank_you_logo_enabled !== false);
@@ -132,6 +149,22 @@ export const ThankYouView: React.FC<{
     filterMode === 'All' ? true : d.thank_you_status === filterMode
   );
 
+  const sortedDonations = [...visibleDonations].sort((a, b) => {
+    let cmp = 0;
+    if (sortKey === 'date') {
+      cmp = (a.donation_date || '').localeCompare(b.donation_date || '') || a.id - b.id;
+    } else if (sortKey === 'donor') {
+      cmp = (a.donor_display_name || '').localeCompare(b.donor_display_name || '');
+    } else if (sortKey === 'fund') {
+      cmp = (a.fund_name || '').localeCompare(b.fund_name || '');
+    } else if (sortKey === 'amount') {
+      cmp = (a.amount || 0) - (b.amount || 0);
+    } else if (sortKey === 'status') {
+      cmp = (a.thank_you_status || '').localeCompare(b.thank_you_status || '');
+    }
+    return sortDir === 'asc' ? cmp : -cmp;
+  });
+
   // Auto-select pending donations on first load
   React.useEffect(() => {
     const pending = donations
@@ -162,6 +195,22 @@ export const ThankYouView: React.FC<{
 
   return (
     <div className="space-y-6">
+      <style>{`
+        @media print {
+          @page {
+            size: letter;
+            margin-top: ${previewOrg.document_top_margin_in ?? 0.75}in;
+            margin-bottom: ${previewOrg.document_bottom_margin_in ?? 0.75}in;
+            margin-left: 0.75in;
+            margin-right: 0.75in;
+          }
+          .thank-you-letter-page {
+            padding: 0 !important;
+            max-width: 100% !important;
+            min-height: 100vh !important;
+          }
+        }
+      `}</style>
       {/* Control Header */}
       <div className="no-print flex flex-wrap items-center justify-between gap-4">
         <div>
@@ -178,20 +227,20 @@ export const ThankYouView: React.FC<{
           <button
             type="button"
             disabled={selectedDonations.length === 0}
-            onClick={() => onExportPdf(`ThankYou-Letters-Batch-${todayIso()}.pdf`)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-40"
-          >
-            <FileDown className="w-4 h-4" />
-            Save Selected Letters as PDF ({selectedDonations.length})
-          </button>
-          <button
-            type="button"
-            disabled={selectedDonations.length === 0}
             onClick={onPrint}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-40"
           >
             <Printer className="w-4 h-4" />
             Print Selected Letters ({selectedDonations.length})
+          </button>
+          <button
+            type="button"
+            disabled={selectedDonations.length === 0}
+            onClick={() => onExportPdf(`ThankYou-Letters-Batch-${todayIso()}.pdf`)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-40"
+          >
+            <FileDown className="w-4 h-4" />
+            Save Selected Letters as PDF ({selectedDonations.length})
           </button>
         </div>
       </div>
@@ -272,41 +321,88 @@ export const ThankYouView: React.FC<{
 
         {/* Selection Table */}
         <div className="border border-slate-200 rounded-xl overflow-hidden">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-slate-500 font-semibold uppercase">
-              <tr>
-                <th className="px-3 py-2.5 w-10">
-                  <button
-                    type="button"
-                    onClick={toggleAllVisible}
-                    className="text-slate-500 hover:text-slate-900"
-                  >
-                    {visibleDonations.length > 0 &&
-                    visibleDonations.every((d) => selectedIds.has(d.id)) ? (
-                      <CheckSquare className="w-4 h-4 text-emerald-600" />
-                    ) : (
-                      <Square className="w-4 h-4" />
-                    )}
-                  </button>
-                </th>
-                <th className="px-3 py-2.5">Gift Date</th>
-                <th className="px-3 py-2.5">Donor &amp; Mailing Address</th>
-                <th className="px-3 py-2.5">Fund</th>
-                <th className="px-3 py-2.5 text-right">Amount</th>
-                <th className="px-3 py-2.5">Current Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {visibleDonations.length === 0 ? (
+          <div className="max-h-[420px] overflow-auto">
+            <table className="w-full text-left text-xs">
+              <thead className={getTableHeaderClass(org.table_header_theme, true)}>
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
-                    {filterMode === 'Pending'
-                      ? 'All caught up! Every donation has been acknowledged.'
-                      : 'No donations in this view.'}
-                  </td>
+                  <th className="px-3 py-2.5 w-10">
+                    <button
+                      type="button"
+                      onClick={toggleAllVisible}
+                      className="hover:opacity-80"
+                    >
+                      {visibleDonations.length > 0 &&
+                      visibleDonations.every((d) => selectedIds.has(d.id)) ? (
+                        <CheckSquare className="w-4 h-4" />
+                      ) : (
+                        <Square className="w-4 h-4" />
+                      )}
+                    </button>
+                  </th>
+                  <th className="px-3 py-2.5">
+                    <button
+                      type="button"
+                      onClick={() => toggleSort('date')}
+                      className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase"
+                    >
+                      Gift Date
+                      <SortIndicator active={sortKey === 'date'} dir={sortDir} />
+                    </button>
+                  </th>
+                  <th className="px-3 py-2.5">
+                    <button
+                      type="button"
+                      onClick={() => toggleSort('donor')}
+                      className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase"
+                    >
+                      Donor &amp; Mailing Address
+                      <SortIndicator active={sortKey === 'donor'} dir={sortDir} />
+                    </button>
+                  </th>
+                  <th className="px-3 py-2.5">
+                    <button
+                      type="button"
+                      onClick={() => toggleSort('fund')}
+                      className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase"
+                    >
+                      Fund
+                      <SortIndicator active={sortKey === 'fund'} dir={sortDir} />
+                    </button>
+                  </th>
+                  <th className="px-3 py-2.5 text-right">
+                    <button
+                      type="button"
+                      onClick={() => toggleSort('amount')}
+                      className="inline-flex items-center justify-end hover:opacity-80 cursor-pointer select-none uppercase"
+                    >
+                      Amount
+                      <SortIndicator active={sortKey === 'amount'} dir={sortDir} />
+                    </button>
+                  </th>
+                  <th className="px-3 py-2.5">
+                    <button
+                      type="button"
+                      onClick={() => toggleSort('status')}
+                      className="inline-flex items-center hover:opacity-80 cursor-pointer select-none uppercase"
+                    >
+                      Current Status
+                      <SortIndicator active={sortKey === 'status'} dir={sortDir} />
+                    </button>
+                  </th>
+                  <th className="px-3 py-2.5 text-center">Actions</th>
                 </tr>
-              ) : (
-                visibleDonations.map((d) => {
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {sortedDonations.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
+                      {filterMode === 'Pending'
+                        ? 'All caught up! Every donation has been acknowledged.'
+                        : 'No donations in this view.'}
+                    </td>
+                  </tr>
+                ) : (
+                  sortedDonations.map((d) => {
                   const checked = selectedIds.has(d.id);
                   return (
                     <tr
@@ -360,12 +456,38 @@ export const ThankYouView: React.FC<{
                           sentDate={d.thank_you_sent_date}
                         />
                       </td>
+                      <td
+                        className="px-3 py-2.5 text-center"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="inline-flex items-center justify-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => onEditDonation?.(d)}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 transition"
+                            title="Edit donation in Donations Ledger"
+                            aria-label={`Edit donation ${d.receipt_number || d.id}`}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(d)}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition"
+                            title="Delete donation"
+                            aria-label={`Delete donation ${d.receipt_number || d.id}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
                     </tr>
                   );
                 })
               )}
             </tbody>
           </table>
+          </div>
         </div>
       </div>
 
@@ -600,9 +722,13 @@ export const ThankYouView: React.FC<{
           {selectedDonations.map((dn, idx) => (
             <div
               key={dn.id}
-              className={`bg-white rounded-xl border border-slate-300 shadow-xs p-8 max-w-3xl mx-auto ${
+              className={`thank-you-letter-page bg-white rounded-xl border border-slate-300 shadow-xs px-8 max-w-3xl mx-auto ${
                 idx < selectedDonations.length - 1 ? 'print-page-break' : ''
               }`}
+              style={{
+                paddingTop: `${previewOrg.document_top_margin_in ?? 0.75}in`,
+                paddingBottom: `${previewOrg.document_bottom_margin_in ?? 0.75}in`,
+              }}
             >
               <ThankYouLetterSheet
                 donation={dn}
@@ -613,6 +739,29 @@ export const ThankYouView: React.FC<{
           ))}
         </div>
       )}
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Delete Donation Record"
+        message={`Delete donation ${deleteTarget?.receipt_number || ''} (${
+          deleteTarget && isUnvaluedInKindDonation(deleteTarget)
+            ? 'In-Kind'
+            : formatCurrency(deleteTarget?.amount, sym)
+        }) from ${deleteTarget?.donor_display_name}?`}
+        confirmLabel="Delete Donation"
+        onConfirm={async () => {
+          if (deleteTarget && onDeleteDonation) {
+            await onDeleteDonation(deleteTarget.id);
+            setSelectedIds((prev) => {
+              const next = new Set(prev);
+              next.delete(deleteTarget.id);
+              return next;
+            });
+            setDeleteTarget(null);
+          }
+        }}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 };
