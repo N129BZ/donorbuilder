@@ -73,6 +73,7 @@ export const GrantFormModal: React.FC<{
   );
 
   React.useEffect(() => {
+    if (!open) return;
     if (editingGrant) {
       setForm({
         grantor_id: editingGrant.grantor_id,
@@ -101,7 +102,8 @@ export const GrantFormModal: React.FC<{
     } else {
       setForm(makeDefault(preselectedGrantorId));
     }
-  }, [editingGrant, preselectedGrantorId, open, grantors, funds]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, editingGrant?.id, preselectedGrantorId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

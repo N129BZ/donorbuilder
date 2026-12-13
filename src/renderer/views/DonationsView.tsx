@@ -96,6 +96,7 @@ export const DonationFormModal: React.FC<{
   const [duplicateMatch, setDuplicateMatch] = useState<Donation | null>(null);
 
   React.useEffect(() => {
+    if (!open) return;
     setDonorError('');
     setDonorDropdownOpen(false);
     setDuplicateMatch(null);
@@ -133,7 +134,9 @@ export const DonationFormModal: React.FC<{
         : undefined;
       setDonorSearch(pre ? formatDonorLabel(pre) : '');
     }
-  }, [editingDonation, preselectedDonorId, open, donors, funds]);
+    // Only initialize form state when opening the modal or switching target record
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, editingDonation?.id, preselectedDonorId]);
 
   const matchingDonors = React.useMemo(() => {
     const q = donorSearch.trim().toLowerCase();
@@ -556,18 +559,18 @@ export const DonationFormModal: React.FC<{
                   value={form.thank_you_status}
                   onChange={(e) => {
                     const nextStatus = e.target.value as ThankYouStatus;
-                    setForm({
-                      ...form,
+                    setForm((prev) => ({
+                      ...prev,
                       thank_you_status: nextStatus,
                       thank_you_sent_date:
-                        nextStatus === 'Sent' && !form.thank_you_sent_date
-                          ? todayIso()
-                          : form.thank_you_sent_date,
+                        nextStatus === 'Sent'
+                          ? prev.thank_you_sent_date || todayIso()
+                          : '',
                       thank_you_method:
-                        nextStatus === 'Sent' && !form.thank_you_method
-                          ? 'Mail / Printed Letter'
-                          : form.thank_you_method,
-                    });
+                        nextStatus === 'Sent'
+                          ? prev.thank_you_method || 'Mail / Printed Letter'
+                          : '',
+                    }));
                   }}
                 >
                   <option value="Pending">Pending Letter</option>

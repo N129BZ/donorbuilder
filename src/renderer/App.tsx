@@ -208,7 +208,19 @@ export const App: React.FC = () => {
         api.listGrantPayments(),
         api.listCommunityContacts({ status: 'All' }),
       ]);
-      setCurrentUser(userData);
+      setCurrentUser((prev) => {
+        if (!userData) return null;
+        if (
+          prev &&
+          prev.username === userData.username &&
+          prev.display_name === userData.display_name &&
+          prev.role === userData.role &&
+          prev.active === userData.active
+        ) {
+          return prev;
+        }
+        return userData;
+      });
       setOrg(orgData);
       setAdminStatus(adminData);
       setAppInfo(infoData);
@@ -233,7 +245,19 @@ export const App: React.FC = () => {
     Promise.all([api.getCurrentUser(), api.getAdminStatus()])
       .then(([userData, adminData]) => {
         if (!active) return;
-        setCurrentUser(userData);
+        setCurrentUser((prev) => {
+        if (!userData) return null;
+        if (
+          prev &&
+          prev.username === userData.username &&
+          prev.display_name === userData.display_name &&
+          prev.role === userData.role &&
+          prev.active === userData.active
+        ) {
+          return prev;
+        }
+        return userData;
+      });
         setAdminStatus(adminData);
         setAuthChecked(true);
       })
@@ -254,14 +278,16 @@ export const App: React.FC = () => {
     };
   }, []);
 
+  const authenticatedUsername = currentUser?.username ?? null;
+
   useEffect(() => {
-    if (!currentUser) return;
+    if (!authenticatedUsername) return;
     refreshAll();
     const unsubDb = api.onDatabaseChanged(() => {
       refreshAll();
     });
     return unsubDb;
-  }, [currentUser, refreshAll]);
+  }, [authenticatedUsername, refreshAll]);
 
   useEffect(() => {
     api.getZoomFactor().then(setZoomFactor).catch(() => { });
