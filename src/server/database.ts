@@ -347,7 +347,7 @@ export class DonorDatabase {
         username TEXT NOT NULL UNIQUE,
         display_name TEXT NOT NULL DEFAULT '',
         email TEXT NOT NULL DEFAULT '',
-        role TEXT NOT NULL DEFAULT 'staff',
+        role TEXT NOT NULL DEFAULT 'user',
         password_hash TEXT NOT NULL,
         is_active INTEGER NOT NULL DEFAULT 1,
         last_login_at TEXT NOT NULL DEFAULT '',
