@@ -1,8 +1,7 @@
 import type {
   AdminStatus,
   AnnualTaxStatement,
-  AuthStatus,
-  AuthUser,
+  AppUser,
   CommunityContact,
   CommunityContactInput,
   CreateUserInput,
@@ -28,6 +27,7 @@ import type {
   ReportsBundle,
   ThankYouMethod,
   UpdateUserInput,
+  UserRole,
 } from '../shared/types';
 
 export interface AppInfo {
@@ -93,6 +93,20 @@ export interface DonorApi {
     noMargins?: boolean;
     landscape?: boolean;
   }): Promise<{ ok: boolean }>;
+  importLogoImage(): Promise<{ canceled: boolean; logoUrl?: string }>;
+
+  getCurrentUser(): Promise<AppUser | null>;
+  login(username: string, password: string): Promise<AppUser | null>;
+  logout(): Promise<{ ok: boolean }>;
+  changeOwnPassword(currentPassword: string, newPassword: string): Promise<{ ok: boolean }>;
+  listUsers(): Promise<AppUser[]>;
+  createUser(input: CreateUserInput): Promise<AppUser>;
+  updateUser(
+    username: string,
+    updates: { display_name?: string; role?: UserRole; active?: boolean; password?: string }
+  ): Promise<AppUser>;
+  deleteUser(username: string): Promise<{ ok: boolean }>;
+  onUnauthorized(callback: () => void): () => void;
 
   getAdminStatus(): Promise<AdminStatus>;
   setupAdminPassphrase(passphrase: string): Promise<AdminStatus>;
@@ -223,25 +237,10 @@ export interface DonorApi {
     nameFormat?: 'envelope' | 'full_name' | 'organization_first';
   }): Promise<MailingRecipient[]>;
 
-  getAuthStatus(): Promise<AuthStatus>;
-  setupInitialAdmin(input: {
-    username: string;
-    password: string;
-    display_name?: string;
-    email?: string;
-  }): Promise<{ user: AuthUser }>;
-  login(username: string, password: string): Promise<{ user: AuthUser }>;
-  logout(): Promise<{ ok: boolean }>;
-  changeOwnPassword(currentPassword: string, newPassword: string): Promise<{ ok: boolean }>;
-  listUsers(): Promise<AuthUser[]>;
-  createUser(input: CreateUserInput): Promise<AuthUser>;
-  updateUser(id: number, input: UpdateUserInput): Promise<AuthUser>;
-  resetUserPassword(id: number, newPassword: string): Promise<{ ok: boolean }>;
-  deleteUser(id: number): Promise<{ ok: boolean }>;
-  onUnauthorized(callback: () => void): () => void;
-
   getZoomFactor(): Promise<number>;
   setZoomFactor(factor: number): Promise<number>;
+  getTheme(): Promise<'light' | 'dark'>;
+  setTheme(theme: 'light' | 'dark'): Promise<'light' | 'dark'>;
   onZoomChanged(callback: (factor: number) => void): () => void;
 
   onMenuCommand(callback: (cmd: MenuCommand) => void): () => void;
@@ -249,6 +248,7 @@ export interface DonorApi {
 }
 
 const ZOOM_STORAGE_KEY = 'donorbuilder.zoomFactor';
+const THEME_STORAGE_KEY = 'donorbuilder.theme';
 const MIN_ZOOM = 0.75;
 const MAX_ZOOM = 2.5;
 const zoomListeners = new Set<(factor: number) => void>();
@@ -833,27 +833,39 @@ class HttpDonorApi implements DonorApi {
     });
   }
 
-  getAuthStatus(): Promise<AuthStatus> {
-    return requestJson('/api/auth/status');
-  }
-
-  setupInitialAdmin(input: {
-    username: string;
-    password: string;
-    display_name?: string;
-    email?: string;
-  }): Promise<{ user: AuthUser }> {
-    return requestJson('/api/auth/setup', {
+  async importLogoImage(): Promise<{ canceled: boolean; logoUrl?: string }> {
+    const file = await pickLocalFile('.png,.jpg,.jpeg,.svg,.webp,.gif,image/*');
+    if (!file) {
+      return { canceled: true };
+    }
+    const buf = await file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let binary = '';
+    for (let i = 0; i < bytes.byteLength; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    const dataBase64 = btoa(binary);
+    return requestJson('/api/org/logo', {
       method: 'POST',
-      body: JSON.stringify(input),
+      body: JSON.stringify({ fileName: file.name, dataBase64 }),
     });
   }
 
-  login(username: string, password: string): Promise<{ user: AuthUser }> {
-    return requestJson('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ username, password }),
-    });
+  async getCurrentUser(): Promise<AppUser | null> {
+    const res = await requestJson<{ user: AppUser | null }>('/api/auth/current-user');
+    return res.user ?? null;
+  }
+
+  async login(username: string, password: string): Promise<AppUser | null> {
+    try {
+      const res = await requestJson<{ user: AppUser }>('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ username, password }),
+      });
+      return res.user ?? null;
+    } catch {
+      return null;
+    }
   }
 
   logout(): Promise<{ ok: boolean }> {
@@ -869,33 +881,29 @@ class HttpDonorApi implements DonorApi {
     });
   }
 
-  listUsers(): Promise<AuthUser[]> {
+  listUsers(): Promise<AppUser[]> {
     return requestJson('/api/users');
   }
 
-  createUser(input: CreateUserInput): Promise<AuthUser> {
+  createUser(input: CreateUserInput): Promise<AppUser> {
     return requestJson('/api/users', {
       method: 'POST',
       body: JSON.stringify(input),
     });
   }
 
-  updateUser(id: number, input: UpdateUserInput): Promise<AuthUser> {
-    return requestJson(`/api/users/${id}`, {
+  updateUser(
+    username: string,
+    updates: UpdateUserInput
+  ): Promise<AppUser> {
+    return requestJson(`/api/users/${encodeURIComponent(username)}`, {
       method: 'PUT',
-      body: JSON.stringify(input),
+      body: JSON.stringify(updates),
     });
   }
 
-  resetUserPassword(id: number, newPassword: string): Promise<{ ok: boolean }> {
-    return requestJson(`/api/users/${id}/reset-password`, {
-      method: 'POST',
-      body: JSON.stringify({ newPassword }),
-    });
-  }
-
-  deleteUser(id: number): Promise<{ ok: boolean }> {
-    return requestJson(`/api/users/${id}`, {
+  deleteUser(username: string): Promise<{ ok: boolean }> {
+    return requestJson(`/api/users/${encodeURIComponent(username)}`, {
       method: 'DELETE',
     });
   }
@@ -925,6 +933,24 @@ class HttpDonorApi implements DonorApi {
     applyZoomToDocument(clamped);
     for (const cb of zoomListeners) cb(clamped);
     return clamped;
+  }
+
+  async getTheme(): Promise<'light' | 'dark'> {
+    try {
+      return localStorage.getItem(THEME_STORAGE_KEY) === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  }
+
+  async setTheme(theme: 'light' | 'dark'): Promise<'light' | 'dark'> {
+    const normalized: 'light' | 'dark' = theme === 'dark' ? 'dark' : 'light';
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, normalized);
+    } catch {
+      // Ignore storage errors
+    }
+    return normalized;
   }
 
   onZoomChanged(callback: (factor: number) => void): () => void {
