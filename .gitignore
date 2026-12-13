@@ -12,3 +12,4 @@ playwright-report/
 .DS_Store
 MasterDonorList.csv
 .env
+data/images
