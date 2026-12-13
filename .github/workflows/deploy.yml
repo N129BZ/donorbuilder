@@ -32,4 +32,4 @@ jobs:
           context: .
           platforms: linux/arm64,linux/amd64
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/donorbuilder-web:latest
+          tags: ghcr.io/n129bz/donorbuilder-web:latest
