@@ -17,4 +17,4 @@ services:
       DONORBUILDER_DB_PATH: /app/data/donorbuilder.sqlite
       TZ: ${TZ:-America/Chicago}
     volumes:
-      - ~/app-data:/app/data
+      - /home/ubuntu/app-data:/app/data
