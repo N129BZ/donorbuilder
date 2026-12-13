@@ -289,9 +289,10 @@ class DonorDatabase {
         username TEXT NOT NULL UNIQUE,
         display_name TEXT NOT NULL DEFAULT '',
         email TEXT NOT NULL DEFAULT '',
-        role TEXT NOT NULL DEFAULT 'staff',
+        role TEXT NOT NULL DEFAULT 'user',
         password_hash TEXT NOT NULL,
         is_active INTEGER NOT NULL DEFAULT 1,
+        must_change_password INTEGER NOT NULL DEFAULT 0,
         last_login_at TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -307,6 +308,11 @@ class DonorDatabase {
       CREATE INDEX IF NOT EXISTS idx_user_sessions_user_id ON user_sessions(user_id);
       CREATE INDEX IF NOT EXISTS idx_user_sessions_expires_at ON user_sessions(expires_at);
     `);
+        // Auto-migrate existing users table if created before must_change_password was added
+        const userCols = this.db.prepare('PRAGMA table_info(users)').all();
+        if (!userCols.some((c) => c.name === 'must_change_password')) {
+            this.db.exec('ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0;');
+        }
         // Ensure blank default org settings exist (empty database by default)
         const insertSetting = this.db.prepare('INSERT OR IGNORE INTO org_settings (key, value) VALUES (?, ?)');
         for (const [k, v] of Object.entries(BLANK_ORG_SETTINGS)) {
@@ -2462,14 +2468,14 @@ class DonorDatabase {
     }
     exportJsonArchive() {
         const payload = {
-            format: 'donorbuilder-archive-v1',
+            format: 'DonorBuilder-Archive-v1',
             exportedAt: new Date().toISOString(),
             orgSettings: this.getOrgSettings(),
             funds: this.listFunds(),
             donors: this.listDonors({ status: 'All' }),
             donations: this.listDonations(),
             grantors: this.listGrantors(),
-            grantApplications: this.listGrantApplications(),
+            grants: this.listGrantApplications(),
             grantPayments: this.listGrantPayments(),
             communityContacts: this.listCommunityContacts({ status: 'All' }),
         };
@@ -2488,6 +2494,7 @@ class DonorDatabase {
                 !Array.isArray(parsed.donations) &&
                 !Array.isArray(parsed.grantors) &&
                 !Array.isArray(parsed.grants) &&
+                !Array.isArray(parsed.grantApplications) &&
                 !Array.isArray(parsed.communityContacts))) {
             throw new Error('Invalid DonorBuilder JSON archive format.');
         }
@@ -2521,7 +2528,7 @@ class DonorDatabase {
                 for (const f of parsed.funds) {
                     const existing = this.listFunds().find((ef) => ef.name.toLowerCase() === String(f.name || '').toLowerCase());
                     if (existing) {
-                        fundIdMap.set(f.id, existing.id);
+                        fundIdMap.set(Number(f.id), existing.id);
                     }
                     else if (f.name) {
                         const created = this.createFund({
@@ -2532,9 +2539,19 @@ class DonorDatabase {
                             is_restricted: Boolean(f.is_restricted),
                             is_active: f.is_active !== false,
                         });
-                        fundIdMap.set(f.id, created.id);
+                        fundIdMap.set(Number(f.id), created.id);
                         fundsImported++;
                     }
+                }
+            }
+            if (parsed.orgSettings && typeof parsed.orgSettings === 'object') {
+                const rawDefaultFundId = parsed.orgSettings
+                    .default_donation_fund_id;
+                if (rawDefaultFundId && fundIdMap.has(Number(rawDefaultFundId))) {
+                    const mappedDefaultFundId = fundIdMap.get(Number(rawDefaultFundId));
+                    this.db
+                        .prepare("INSERT INTO org_settings (key, value) VALUES ('default_donation_fund_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+                        .run(mappedDefaultFundId ? String(mappedDefaultFundId) : '');
                 }
             }
             if (Array.isArray(parsed.donors)) {
@@ -2567,16 +2584,16 @@ class DonorDatabase {
                         status: d.status || 'Active',
                         notes: d.notes || '',
                     });
-                    donorIdMap.set(d.id, created.id);
+                    donorIdMap.set(Number(d.id), created.id);
                     donorsImported++;
                 }
             }
             if (Array.isArray(parsed.donations)) {
                 for (const dn of parsed.donations) {
-                    const mappedDonorId = donorIdMap.get(dn.donor_id);
+                    const mappedDonorId = donorIdMap.get(Number(dn.donor_id));
                     if (!mappedDonorId)
                         continue;
-                    const mappedFundId = dn.fund_id ? fundIdMap.get(dn.fund_id) ?? null : null;
+                    const mappedFundId = dn.fund_id ? fundIdMap.get(Number(dn.fund_id)) ?? null : null;
                     this.createDonation({
                         donor_id: mappedDonorId,
                         fund_id: mappedFundId,
@@ -2629,47 +2646,55 @@ class DonorDatabase {
                         relationship_status: gr.relationship_status || 'Prospect',
                         notes: gr.notes || '',
                     });
-                    grantorIdMap.set(gr.id, created.id);
+                    grantorIdMap.set(Number(gr.id), created.id);
                     grantorsImported++;
                 }
             }
-            if (Array.isArray(parsed.grantApplications)) {
-                for (const ga of parsed.grantApplications) {
-                    const mappedGrantorId = grantorIdMap.get(ga.grantor_id);
-                    if (!mappedGrantorId)
-                        continue;
-                    const mappedFundId = ga.fund_id ? fundIdMap.get(ga.fund_id) ?? null : null;
-                    const created = this.createGrantApplication({
-                        grantor_id: mappedGrantorId,
-                        fund_id: mappedFundId,
-                        grant_title: ga.grant_title,
-                        grant_number: ga.grant_number || '',
-                        program_area: ga.program_area || '',
-                        status: ga.status || 'Researching',
-                        loi_due_date: ga.loi_due_date || '',
-                        application_deadline: ga.application_deadline || '',
-                        submitted_date: ga.submitted_date || '',
-                        decision_date: ga.decision_date || '',
-                        project_start_date: ga.project_start_date || '',
-                        project_end_date: ga.project_end_date || '',
-                        next_report_due_date: ga.next_report_due_date || '',
-                        amount_requested: Number(ga.amount_requested || 0),
-                        amount_awarded: Number(ga.amount_awarded || 0),
-                        match_required: Number(ga.match_required || 0),
-                        lead_writer: ga.lead_writer || '',
-                        restrictions: ga.restrictions || '',
-                        reporting_requirements: ga.reporting_requirements || '',
-                        acknowledgment_sent: Boolean(ga.acknowledgment_sent),
-                        acknowledgment_date: ga.acknowledgment_date || '',
-                        notes: ga.notes || '',
-                    });
-                    grantIdMap.set(ga.id, created.id);
-                    grantsImported++;
+            const archiveGrants = Array.isArray(parsed.grants)
+                ? parsed.grants
+                : Array.isArray(parsed.grantApplications)
+                    ? parsed.grantApplications
+                    : [];
+            for (const ga of archiveGrants) {
+                let mappedGrantorId = grantorIdMap.get(Number(ga.grantor_id));
+                if (!mappedGrantorId && ga.grantor_name) {
+                    const matchByName = this.listGrantors().find((g) => g.organization_name.trim().toLowerCase() === ga.grantor_name.trim().toLowerCase());
+                    if (matchByName)
+                        mappedGrantorId = matchByName.id;
                 }
+                if (!mappedGrantorId)
+                    continue;
+                const mappedFundId = ga.fund_id ? fundIdMap.get(Number(ga.fund_id)) ?? null : null;
+                const created = this.createGrantApplication({
+                    grantor_id: mappedGrantorId,
+                    fund_id: mappedFundId,
+                    grant_title: ga.grant_title,
+                    grant_number: ga.grant_number || '',
+                    program_area: ga.program_area || '',
+                    status: ga.status || 'Researching',
+                    loi_due_date: ga.loi_due_date || '',
+                    application_deadline: ga.application_deadline || '',
+                    submitted_date: ga.submitted_date || '',
+                    decision_date: ga.decision_date || '',
+                    project_start_date: ga.project_start_date || '',
+                    project_end_date: ga.project_end_date || '',
+                    next_report_due_date: ga.next_report_due_date || '',
+                    amount_requested: Number(ga.amount_requested || 0),
+                    amount_awarded: Number(ga.amount_awarded || 0),
+                    match_required: Number(ga.match_required || 0),
+                    lead_writer: ga.lead_writer || '',
+                    restrictions: ga.restrictions || '',
+                    reporting_requirements: ga.reporting_requirements || '',
+                    acknowledgment_sent: Boolean(ga.acknowledgment_sent),
+                    acknowledgment_date: ga.acknowledgment_date || '',
+                    notes: ga.notes || '',
+                });
+                grantIdMap.set(Number(ga.id), created.id);
+                grantsImported++;
             }
             if (Array.isArray(parsed.grantPayments)) {
                 for (const gp of parsed.grantPayments) {
-                    const mappedGrantId = grantIdMap.get(gp.grant_id);
+                    const mappedGrantId = grantIdMap.get(Number(gp.grant_id));
                     if (!mappedGrantId)
                         continue;
                     this.createGrantPayment({
@@ -2737,6 +2762,7 @@ class DonorDatabase {
         };
     }
     // ==================== USER ACCOUNTS, ROLE-BASED ACCESS & SESSIONS (SQLite) ====================
+    static DEFAULT_NEW_USER_PASSWORD = 'password';
     normalizeUsername(username) {
         return (username || '').trim().toLowerCase();
     }
@@ -2746,6 +2772,7 @@ class DonorDatabase {
             display_name: String(row.display_name || row.username),
             role: row.role === 'admin' ? 'admin' : 'user',
             active: Boolean(row.is_active),
+            must_change_password: Boolean(row.must_change_password),
             created_at: String(row.created_at || ''),
             updated_at: String(row.updated_at || ''),
         };
@@ -2760,8 +2787,8 @@ class DonorDatabase {
         const inherited = this.getStoredAdminPassphraseCombined();
         const passwordHash = inherited || hashPassphrase(DonorDatabase.DEFAULT_ADMIN_PASSPHRASE);
         this.db
-            .prepare(`INSERT INTO users (username, display_name, email, role, password_hash, is_active)
-         VALUES ('admin', 'Administrator', '', 'admin', ?, 1)`)
+            .prepare(`INSERT INTO users (username, display_name, email, role, password_hash, is_active, must_change_password)
+         VALUES ('admin', 'Administrator', '', 'admin', ?, 1, 0)`)
             .run(passwordHash);
     }
     syncAdminUserCredential(passwordHash) {
@@ -2770,19 +2797,19 @@ class DonorDatabase {
             .get();
         if (existing?.id) {
             this.db
-                .prepare("UPDATE users SET password_hash = ?, role = 'admin', is_active = 1, updated_at = datetime('now') WHERE id = ?")
+                .prepare("UPDATE users SET password_hash = ?, role = 'admin', is_active = 1, must_change_password = 0, updated_at = datetime('now') WHERE id = ?")
                 .run(passwordHash, existing.id);
         }
         else {
             this.db
-                .prepare(`INSERT INTO users (username, display_name, email, role, password_hash, is_active)
-           VALUES ('admin', 'Administrator', '', 'admin', ?, 1)`)
+                .prepare(`INSERT INTO users (username, display_name, email, role, password_hash, is_active, must_change_password)
+           VALUES ('admin', 'Administrator', '', 'admin', ?, 1, 0)`)
                 .run(passwordHash);
         }
     }
     listUsers() {
         const rows = this.db
-            .prepare(`SELECT id, username, display_name, role, is_active, created_at, updated_at
+            .prepare(`SELECT id, username, display_name, role, is_active, must_change_password, created_at, updated_at
          FROM users
          ORDER BY CASE WHEN username = 'admin' THEN 0 WHEN role = 'admin' THEN 1 ELSE 2 END, username ASC`)
             .all();
@@ -2793,7 +2820,7 @@ class DonorDatabase {
         if (!norm)
             return null;
         const row = this.db
-            .prepare(`SELECT id, username, display_name, role, is_active, created_at, updated_at
+            .prepare(`SELECT id, username, display_name, role, is_active, must_change_password, created_at, updated_at
          FROM users WHERE username = ?`)
             .get(norm);
         return row ? this.mapUserRow(row) : null;
@@ -2810,16 +2837,19 @@ class DonorDatabase {
             throw new Error(`User "${username}" already exists.`);
         }
         const displayName = (input.display_name || '').trim() || username;
-        const cleanPass = (input.password || '').trim();
+        const cleanPass = input.password !== undefined && input.password.trim().length > 0
+            ? input.password.trim()
+            : DonorDatabase.DEFAULT_NEW_USER_PASSWORD;
         if (cleanPass.length < 4) {
             throw new Error('Password must be at least 4 characters long.');
         }
         const role = input.role === 'admin' ? 'admin' : 'user';
+        const mustChange = input.must_change_password !== undefined ? Boolean(input.must_change_password) : true;
         const passwordHash = hashPassphrase(cleanPass);
         this.db
-            .prepare(`INSERT INTO users (username, display_name, email, role, password_hash, is_active)
-         VALUES (?, ?, '', ?, ?, 1)`)
-            .run(username, displayName, role, passwordHash);
+            .prepare(`INSERT INTO users (username, display_name, email, role, password_hash, is_active, must_change_password)
+         VALUES (?, ?, '', ?, ?, 1, ?)`)
+            .run(username, displayName, role, passwordHash, mustChange ? 1 : 0);
         const created = this.getUserByUsername(username);
         if (!created) {
             throw new Error('Failed to create user.');
@@ -2829,7 +2859,7 @@ class DonorDatabase {
     updateUser(username, updates) {
         const norm = this.normalizeUsername(username);
         const row = this.db
-            .prepare(`SELECT id, username, display_name, role, password_hash, is_active
+            .prepare(`SELECT id, username, display_name, role, password_hash, is_active, must_change_password
          FROM users WHERE username = ?`)
             .get(norm);
         if (!row) {
@@ -2838,8 +2868,12 @@ class DonorDatabase {
         const userId = Number(row.id);
         const currRole = row.role === 'admin' ? 'admin' : 'user';
         const currActive = Boolean(row.is_active);
+        const currMustChange = Boolean(row.must_change_password);
         const nextRole = updates.role !== undefined ? (updates.role === 'admin' ? 'admin' : 'user') : currRole;
         const nextActive = updates.active !== undefined ? Boolean(updates.active) : currActive;
+        let nextMustChange = updates.must_change_password !== undefined
+            ? Boolean(updates.must_change_password)
+            : currMustChange;
         if (currRole === 'admin' && currActive && (nextRole !== 'admin' || !nextActive)) {
             const countRow = this.db
                 .prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'admin' AND is_active = 1 AND id != ?")
@@ -2856,6 +2890,7 @@ class DonorDatabase {
             }
             nextPasswordHash = hashPassphrase(cleanPass);
             if (norm === 'admin') {
+                nextMustChange = false;
                 const [salt, hash] = nextPasswordHash.split(':');
                 this.upsertAdminSecurityValue('admin_passphrase_salt', salt);
                 this.upsertAdminSecurityValue('admin_passphrase_hash', hash);
@@ -2867,9 +2902,9 @@ class DonorDatabase {
             : String(row.display_name || norm);
         this.db
             .prepare(`UPDATE users
-         SET display_name = ?, role = ?, password_hash = ?, is_active = ?, updated_at = datetime('now')
+         SET display_name = ?, role = ?, password_hash = ?, is_active = ?, must_change_password = ?, updated_at = datetime('now')
          WHERE id = ?`)
-            .run(displayName, nextRole, nextPasswordHash, nextActive ? 1 : 0, userId);
+            .run(displayName, nextRole, nextPasswordHash, nextActive ? 1 : 0, nextMustChange ? 1 : 0, userId);
         if (!nextActive) {
             this.db.prepare('DELETE FROM user_sessions WHERE user_id = ?').run(userId);
         }
@@ -2878,15 +2913,26 @@ class DonorDatabase {
     changeOwnPassword(username, currentPassword, newPassword) {
         const norm = this.normalizeUsername(username);
         const row = this.db
-            .prepare('SELECT id, password_hash, is_active FROM users WHERE username = ?')
+            .prepare('SELECT id, password_hash, is_active, must_change_password FROM users WHERE username = ?')
             .get(norm);
         if (!row || !row.is_active) {
             throw new Error('User not found or inactive.');
         }
-        if (!verifyPassphraseHash((currentPassword || '').trim(), row.password_hash)) {
+        const cleanCurr = (currentPassword || '').trim();
+        const cleanNew = (newPassword || '').trim();
+        if (!verifyPassphraseHash(cleanCurr, row.password_hash)) {
             throw new Error('Current password is incorrect.');
         }
-        this.updateUser(norm, { password: newPassword });
+        if (cleanNew.length < 4) {
+            throw new Error('New password must be at least 4 characters long.');
+        }
+        if (cleanNew === cleanCurr) {
+            throw new Error('New password must be different from your current password.');
+        }
+        if (Boolean(row.must_change_password) && cleanNew === DonorDatabase.DEFAULT_NEW_USER_PASSWORD) {
+            throw new Error('Please choose a new password other than the default "password".');
+        }
+        this.updateUser(norm, { password: cleanNew, must_change_password: false });
     }
     deleteUser(username) {
         const norm = this.normalizeUsername(username);
@@ -2911,7 +2957,7 @@ class DonorDatabase {
         if (!norm || !cleanPass)
             return null;
         const row = this.db
-            .prepare(`SELECT id, username, display_name, role, password_hash, is_active, created_at, updated_at
+            .prepare(`SELECT id, username, display_name, role, password_hash, is_active, must_change_password, created_at, updated_at
          FROM users WHERE username = ?`)
             .get(norm);
         if (!row || !Boolean(row.is_active))
@@ -2949,7 +2995,7 @@ class DonorDatabase {
             return null;
         const tokenHash = this.hashSessionToken(token);
         const row = this.db
-            .prepare(`SELECT u.id, u.username, u.display_name, u.role, u.is_active, u.created_at, u.updated_at, s.expires_at
+            .prepare(`SELECT u.id, u.username, u.display_name, u.role, u.is_active, u.must_change_password, u.created_at, u.updated_at, s.expires_at
          FROM user_sessions s
          JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = ?`)

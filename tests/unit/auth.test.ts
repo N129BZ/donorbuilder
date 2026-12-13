@@ -31,21 +31,27 @@ describe('SQLite User Authentication, Sessions & Master Admin Rules', () => {
   it('manages SQLite user sessions, password changes, deactivation, and last-admin protection', () => {
     const staff = db.createUser({
       username: 'staff1',
-      password: 'staff-password',
       display_name: 'Staff Member',
       role: 'user',
     });
+    expect(staff.must_change_password).toBe(true);
+    expect(db.authenticateUser('staff1', 'password')?.must_change_password).toBe(true);
 
     const session = db.createSession(staff.username);
     expect(db.getSessionUser(session.token)?.username).toBe('staff1');
 
-    // Change own password
+    // Change own password (cannot reuse default "password", clears must_change_password)
     expect(() =>
       db.changeOwnPassword('staff1', 'wrong-current', 'new-staff-pass')
     ).toThrow(/incorrect/i);
-    db.changeOwnPassword('staff1', 'staff-password', 'new-staff-pass');
-    expect(db.authenticateUser('staff1', 'staff-password')).toBeNull();
-    expect(db.authenticateUser('staff1', 'new-staff-pass')?.username).toBe('staff1');
+    expect(() =>
+      db.changeOwnPassword('staff1', 'password', 'password')
+    ).toThrow(/different/i);
+    db.changeOwnPassword('staff1', 'password', 'new-staff-pass');
+    expect(db.authenticateUser('staff1', 'password')).toBeNull();
+    const afterChange = db.authenticateUser('staff1', 'new-staff-pass');
+    expect(afterChange?.username).toBe('staff1');
+    expect(afterChange?.must_change_password).toBe(false);
 
     // Deactivating user invalidates their active SQLite sessions
     db.updateUser('staff1', { active: false });
@@ -103,7 +109,11 @@ describe('Express Auth, RBAC & Master Admin HTTP API', () => {
       body: JSON.stringify({ username: 'admin', password: 'admin' }),
     });
     expect(loginRes.status).toBe(200);
-    const adminCookie = (loginRes.headers.get('set-cookie') || '').split(';')[0];
+    const rawSetCookie = loginRes.headers.get('set-cookie') || '';
+    // Session cookie must NOT set Max-Age or Expires so closing the browser doesn't persist it
+    expect(rawSetCookie).not.toMatch(/Max-Age=/i);
+    expect(rawSetCookie).not.toMatch(/Expires=/i);
+    const adminCookie = rawSetCookie.split(';')[0];
     expect(adminCookie).toContain('donorbuilder_session=');
 
     // 3. @admin can access /api/donors and create a secondary admin + a standard user
@@ -120,21 +130,24 @@ describe('Express Auth, RBAC & Master Admin HTTP API', () => {
         display_name: 'Co-Admin',
         password: 'coadmin-password',
         role: 'admin',
+        must_change_password: false,
       }),
     });
     expect(createCoAdmin.status).toBe(200);
 
+    // Creating a new user without specifying password defaults to "password" & must_change_password: true
     const createStandard = await fetch(`${baseUrl}/api/users`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
       body: JSON.stringify({
         username: 'assistant',
         display_name: 'Assistant',
-        password: 'assistant-password',
         role: 'user',
       }),
     });
     expect(createStandard.status).toBe(200);
+    const createdAssistant = (await createStandard.json()) as { must_change_password?: boolean };
+    expect(createdAssistant.must_change_password).toBe(true);
 
     // 4. Secondary admin CANNOT modify/delete @admin or run factory zero-out
     const coAdminLogin = await fetch(`${baseUrl}/api/auth/login`, {
@@ -164,13 +177,37 @@ describe('Express Auth, RBAC & Master Admin HTTP API', () => {
     });
     expect(coAdminZeroOut.status).toBe(403);
 
-    // 5. Standard user can access /api/donors, but gets 403 on /api/users and /api/export/json
+    // 5. Newly created standard user logs in with default "password", is blocked (403) until changing password, then accesses /api/donors
     const userLogin = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'assistant', password: 'assistant-password' }),
+      body: JSON.stringify({ username: 'assistant', password: 'password' }),
     });
+    expect(userLogin.status).toBe(200);
+    const loginPayload = (await userLogin.json()) as { user: { must_change_password?: boolean } };
+    expect(loginPayload.user.must_change_password).toBe(true);
     const userCookie = (userLogin.headers.get('set-cookie') || '').split(';')[0];
+
+    // Blocked from app data until temporary password is changed
+    expect((await fetch(`${baseUrl}/api/donors`, { headers: { Cookie: userCookie } })).status).toBe(
+      403
+    );
+
+    // Rejects reusing "password"
+    const reuseRes = await fetch(`${baseUrl}/api/auth/change-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: userCookie },
+      body: JSON.stringify({ currentPassword: 'password', newPassword: 'password' }),
+    });
+    expect(reuseRes.status).toBe(400);
+
+    // Changing to a new personal password unlocks normal access
+    const changePwRes = await fetch(`${baseUrl}/api/auth/change-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: userCookie },
+      body: JSON.stringify({ currentPassword: 'password', newPassword: 'assistant-password' }),
+    });
+    expect(changePwRes.status).toBe(200);
 
     expect((await fetch(`${baseUrl}/api/donors`, { headers: { Cookie: userCookie } })).status).toBe(
       200

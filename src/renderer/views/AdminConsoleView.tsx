@@ -76,7 +76,7 @@ export const AdminConsoleView: React.FC<{
     const [users, setUsers] = useState<AppUser[]>([]);
     const [newUsername, setNewUsername] = useState('');
     const [newDisplayName, setNewDisplayName] = useState('');
-    const [newUserPassword, setNewUserPassword] = useState('');
+    const [newUserPassword, setNewUserPassword] = useState('password');
     const [newUserRole, setNewUserRole] = useState<UserRole>('user');
     const [userBusy, setUserBusy] = useState(false);
     const [resetPwTarget, setResetPwTarget] = useState<string | null>(null);
@@ -448,7 +448,7 @@ export const AdminConsoleView: React.FC<{
               <input
                 type="password"
                 required
-                autoComplete="current-password"
+                autoComplete="new-password"
                 className={inputCls}
                 placeholder="Current password"
                 value={currentPassword}
@@ -523,7 +523,7 @@ export const AdminConsoleView: React.FC<{
                 User Accounts &amp; Admin Rights
               </h2>
               <p className="text-xs text-slate-500">
-                Create app logins for team members and grant or revoke Administrator rights.
+                Create app logins for team members and grant or revoke Administrator rights. New logins default to temporary password <code className="font-mono font-semibold text-slate-700">password</code> and must change it upon first sign-in.
               </p>
             </div>
           </div>
@@ -536,15 +536,19 @@ export const AdminConsoleView: React.FC<{
                 await api.createUser({
                   username: newUsername,
                   display_name: newDisplayName,
-                  password: newUserPassword,
+                  password: newUserPassword.trim() || 'password',
                   role: newUserRole,
+                  must_change_password: true,
                 });
                 setNewUsername('');
                 setNewDisplayName('');
-                setNewUserPassword('');
+                setNewUserPassword('password');
                 setNewUserRole('user');
                 await refreshUsers();
-                onNotify('success', 'User account created');
+                onNotify(
+                  'success',
+                  'User account created (must change password on first sign-in)'
+                );
               } catch (err) {
                 onNotify('error', (err as Error).message);
               } finally {
@@ -577,14 +581,15 @@ export const AdminConsoleView: React.FC<{
               />
             </div>
             <div>
-              <label className={labelCls}>Password</label>
+              <label className={labelCls}>Initial Password</label>
               <input
-                type="password"
+                type="text"
                 required
                 minLength={4}
-                autoComplete="new-password"
+                autoComplete="off"
+                spellCheck={false}
                 className={inputCls}
-                placeholder="Min. 4 chars"
+                placeholder="password"
                 value={newUserPassword}
                 onChange={(e) => setNewUserPassword(e.target.value)}
               />
@@ -641,6 +646,11 @@ export const AdminConsoleView: React.FC<{
                           Disabled
                         </span>
                       )}
+                      {u.must_change_password && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800">
+                          Must Change Password
+                        </span>
+                      )}
                       {isSelf && (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800">
                           You
@@ -653,8 +663,10 @@ export const AdminConsoleView: React.FC<{
                     {resetPwTarget === u.username && !isProtectedAdminRow ? (
                       <div className="flex items-center gap-1.5">
                         <input
-                          type="password"
+                          type="text"
                           minLength={4}
+                          autoComplete="off"
+                          spellCheck={false}
                           placeholder="New password..."
                           className="px-2.5 py-1 text-xs border border-slate-300 rounded-lg"
                           value={resetPwValue}
@@ -664,9 +676,13 @@ export const AdminConsoleView: React.FC<{
                           type="button"
                           onClick={async () => {
                             try {
-                              await api.updateUser(u.username, { password: resetPwValue });
+                              await api.updateUser(u.username, {
+                                password: resetPwValue,
+                                must_change_password: !isSelf && !isMasterAdminRow,
+                              });
                               setResetPwTarget(null);
                               setResetPwValue('');
+                              await refreshUsers();
                               onNotify('success', `Password updated for @${u.username}`);
                             } catch (err) {
                               onNotify('error', (err as Error).message);
@@ -693,7 +709,7 @@ export const AdminConsoleView: React.FC<{
                         disabled={isProtectedAdminRow}
                         onClick={() => {
                           setResetPwTarget(u.username);
-                          setResetPwValue('');
+                          setResetPwValue(!isSelf && !isMasterAdminRow ? 'password' : '');
                         }}
                         className="px-2.5 py-1 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
                       >

@@ -53,6 +53,7 @@ import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { ImportCenterModal } from './components/ImportCenterModal';
 import { WelcomeOnboardingView } from './views/WelcomeOnboardingView';
 import { LoginView } from './views/LoginView';
+import { ForcePasswordChangeView } from './views/ForcePasswordChangeView';
 import { AdminConsoleView } from './views/AdminConsoleView';
 import { DashboardView } from './views/DashboardView';
 import { DonorFormModal, DonorsView } from './views/DonorsView';
@@ -215,7 +216,8 @@ export const App: React.FC = () => {
           prev.username === userData.username &&
           prev.display_name === userData.display_name &&
           prev.role === userData.role &&
-          prev.active === userData.active
+          prev.active === userData.active &&
+          Boolean(prev.must_change_password) === Boolean(userData.must_change_password)
         ) {
           return prev;
         }
@@ -252,7 +254,8 @@ export const App: React.FC = () => {
           prev.username === userData.username &&
           prev.display_name === userData.display_name &&
           prev.role === userData.role &&
-          prev.active === userData.active
+          prev.active === userData.active &&
+          Boolean(prev.must_change_password) === Boolean(userData.must_change_password)
         ) {
           return prev;
         }
@@ -278,16 +281,17 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  const authenticatedUsername = currentUser?.username ?? null;
+  const readyUsername =
+    currentUser && !currentUser.must_change_password ? currentUser.username : null;
 
   useEffect(() => {
-    if (!authenticatedUsername) return;
+    if (!readyUsername) return;
     refreshAll();
     const unsubDb = api.onDatabaseChanged(() => {
       refreshAll();
     });
     return unsubDb;
-  }, [authenticatedUsername, refreshAll]);
+  }, [readyUsername, refreshAll]);
 
   useEffect(() => {
     api.getZoomFactor().then(setZoomFactor).catch(() => { });
@@ -934,6 +938,32 @@ export const App: React.FC = () => {
           onLoginSuccess={(user) => {
             setInitialLoaded(false);
             setCurrentUser(user);
+          }}
+        />
+        <ToastStack
+          toasts={toasts}
+          onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
+        />
+      </>
+    );
+  }
+
+  if (currentUser.must_change_password) {
+    return (
+      <>
+        <ForcePasswordChangeView
+          user={currentUser}
+          onPasswordChanged={() => {
+            setInitialLoaded(false);
+            setCurrentUser({ ...currentUser, must_change_password: false });
+            notify('success', 'Password updated successfully');
+          }}
+          onLogout={async () => {
+            await api.logout();
+            setCurrentUser(null);
+            setInitialLoaded(false);
+            setAdminSettingsAuthorized(false);
+            setView('dashboard');
           }}
         />
         <ToastStack

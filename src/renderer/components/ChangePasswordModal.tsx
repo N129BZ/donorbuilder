@@ -79,7 +79,7 @@ export const ChangePasswordModal: React.FC<{
           <input
             id="cp-current"
             type={showPasswords ? 'text' : 'password'}
-            autoComplete="current-password"
+            autoComplete="new-password"
             required
             value={currentPassword}
             onChange={(e) => setCurrentPassword(e.target.value)}

@@ -522,6 +522,7 @@ export interface AppUser {
   display_name: string;
   role: UserRole;
   active: boolean;
+  must_change_password?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -529,8 +530,9 @@ export interface AppUser {
 export interface CreateUserInput {
   username: string;
   display_name: string;
-  password: string;
+  password?: string;
   role: UserRole;
+  must_change_password?: boolean;
 }
 
 export interface UpdateUserInput {
@@ -538,6 +540,7 @@ export interface UpdateUserInput {
   role?: UserRole;
   active?: boolean;
   password?: string;
+  must_change_password?: boolean;
 }
 
 export interface AdminStatus {

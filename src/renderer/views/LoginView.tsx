@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Eye, EyeOff, Lock, LogIn, ShieldCheck } from 'lucide-react';
 import { api } from '../api';
 import type { AdminStatus, AppUser } from '../../shared/types';
@@ -12,6 +12,18 @@ export const LoginView: React.FC<{
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // Keep inputs readOnly during initial browser mount autofill pass so saved browser credentials are never injected
+  const [inputsUnlocked, setInputsUnlocked] = useState(false);
+  const fieldNonce = useMemo(() => Math.random().toString(36).slice(2, 10), []);
+
+  useEffect(() => {
+    setUsername('');
+    setPassword('');
+    const timer = setTimeout(() => {
+      setInputsUnlocked(true);
+    }, 120);
+    return () => clearTimeout(timer);
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -23,6 +35,8 @@ export const LoginView: React.FC<{
         setError('Invalid username or password, or account is disabled.');
         return;
       }
+      setUsername('');
+      setPassword('');
       onLoginSuccess(user);
     } catch (err) {
       setError((err as Error).message || 'Sign in failed.');
@@ -66,16 +80,47 @@ export const LoginView: React.FC<{
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4" autoComplete="off">
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-4"
+          autoComplete="off"
+          data-form-type="other"
+        >
+          {/* Hidden decoy fields absorb aggressive browser password-manager autofill on page load */}
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              width: 0,
+              height: 0,
+              overflow: 'hidden',
+              opacity: 0,
+              pointerEvents: 'none',
+            }}
+          >
+            <input type="text" name="decoy_username" tabIndex={-1} autoComplete="off" />
+            <input type="password" name="decoy_password" tabIndex={-1} autoComplete="off" />
+          </div>
+
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">
               Username
             </label>
             <input
               type="text"
+              name={`db_user_${fieldNonce}`}
               required
               autoFocus
-              autoComplete="username"
+              readOnly={!inputsUnlocked}
+              onMouseDown={() => setInputsUnlocked(true)}
+              onKeyDown={() => setInputsUnlocked(true)}
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              data-lpignore="true"
+              data-1p-ignore="true"
+              data-form-type="other"
               placeholder="Enter username..."
               className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
               value={username}
@@ -90,8 +135,15 @@ export const LoginView: React.FC<{
             <div className="relative">
               <input
                 type={showPassword ? 'text' : 'password'}
+                name={`db_pass_${fieldNonce}`}
                 required
-                autoComplete="current-password"
+                readOnly={!inputsUnlocked}
+                onMouseDown={() => setInputsUnlocked(true)}
+                onKeyDown={() => setInputsUnlocked(true)}
+                autoComplete="new-password"
+                data-lpignore="true"
+                data-1p-ignore="true"
+                data-form-type="other"
                 placeholder="Enter password..."
                 className="w-full px-3 py-2 pr-10 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 value={password}
