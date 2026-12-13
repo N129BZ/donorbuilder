@@ -42,7 +42,6 @@ const app = (0, express_1.default)();
 exports.app = app;
 app.use(express_1.default.json({ limit: '50mb' }));
 const SESSION_COOKIE_NAME = 'donorbuilder_session';
-const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
 function parseCookies(header) {
     const cookies = {};
     if (!header)
@@ -69,7 +68,8 @@ function getSessionTokenFromReq(req) {
     return cookies[SESSION_COOKIE_NAME] || '';
 }
 function setSessionCookie(res, token) {
-    res.setHeader('Set-Cookie', `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${SESSION_MAX_AGE_SECONDS}`);
+    // Omit Max-Age and Expires so the cookie is strictly a non-persistent browser session cookie
+    res.setHeader('Set-Cookie', `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; Path=/; SameSite=Lax`);
 }
 function clearSessionCookie(res) {
     res.setHeader('Set-Cookie', `${SESSION_COOKIE_NAME}=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0`);
@@ -135,6 +135,12 @@ app.use('/api', (req, res, next) => {
         res.status(401).json({ error: 'Authentication required' });
         return;
     }
+    if (user.must_change_password && req.path !== '/auth/change-password') {
+        res.status(403).json({
+            error: 'You must change your temporary password before accessing the application.',
+        });
+        return;
+    }
     res.locals.user = user;
     next();
 });
@@ -153,11 +159,15 @@ app.get('/api/users', (req, res) => {
 app.post('/api/users', (req, res) => {
     if (!requireAdminUser(req, res))
         return;
+    const rawPass = req.body?.password !== undefined ? String(req.body.password).trim() : '';
     const created = db.createUser({
         username: String(req.body?.username || ''),
         display_name: String(req.body?.display_name || ''),
         role: req.body?.role === 'admin' ? 'admin' : 'user',
-        password: String(req.body?.password || ''),
+        password: rawPass || undefined,
+        must_change_password: req.body?.must_change_password !== undefined
+            ? Boolean(req.body.must_change_password)
+            : true,
     });
     res.json(created);
 });

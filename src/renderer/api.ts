@@ -103,7 +103,7 @@ export interface DonorApi {
   createUser(input: CreateUserInput): Promise<AppUser>;
   updateUser(
     username: string,
-    updates: { display_name?: string; role?: UserRole; active?: boolean; password?: string }
+    updates: UpdateUserInput
   ): Promise<AppUser>;
   deleteUser(username: string): Promise<{ ok: boolean }>;
   onUnauthorized(callback: () => void): () => void;
@@ -249,12 +249,24 @@ export interface DonorApi {
 
 const ZOOM_STORAGE_KEY = 'donorbuilder.zoomFactor';
 const THEME_STORAGE_KEY = 'donorbuilder.theme';
+const ACTIVE_TAB_SESSION_KEY = 'donorbuilder.activeTabSession';
+const TAB_UNLOADED_AT_KEY = 'donorbuilder.tabUnloadedAt';
 const MIN_ZOOM = 0.75;
 const MAX_ZOOM = 2.5;
 const zoomListeners = new Set<(factor: number) => void>();
 const unauthorizedListeners = new Set<() => void>();
 
+function clearTabSessionMarkers(): void {
+  try {
+    sessionStorage.removeItem(ACTIVE_TAB_SESSION_KEY);
+    sessionStorage.removeItem(TAB_UNLOADED_AT_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 function notifyUnauthorized(): void {
+  clearTabSessionMarkers();
   for (const cb of unauthorizedListeners) {
     cb();
   }
@@ -357,21 +369,46 @@ function emptyImportSummary(): ImportSummary {
   };
 }
 
-function printWithPageOptions(options?: {
-  noMargins?: boolean;
-  landscape?: boolean;
-  pageSize?: 'Letter' | 'A4';
-}): void {
+function printWithPageOptions(
+  options?: {
+    noMargins?: boolean;
+    landscape?: boolean;
+    pageSize?: 'Letter' | 'A4';
+  },
+  defaultFilename?: string
+): void {
   const size = options?.pageSize || 'Letter';
   const orientation = options?.landscape ? 'landscape' : 'portrait';
   const margin = options?.noMargins ? '0' : '0.4in';
   const style = document.createElement('style');
   style.textContent = `@media print { @page { size: ${size} ${orientation}; margin: ${margin}; } }`;
   document.head.appendChild(style);
+
+  const previousTitle = document.title;
+  const desiredTitle = defaultFilename
+    ? defaultFilename.replace(/\.pdf$/i, '').trim()
+    : '';
+  if (desiredTitle) {
+    document.title = desiredTitle;
+  }
+
+  let restored = false;
+  const restore = () => {
+    if (restored) return;
+    restored = true;
+    style.remove();
+    if (desiredTitle) {
+      document.title = previousTitle;
+    }
+    window.removeEventListener('afterprint', restore);
+  };
+
+  window.addEventListener('afterprint', restore, { once: true });
   try {
     window.print();
-  } finally {
-    setTimeout(() => style.remove(), 1000);
+  } catch (err) {
+    restore();
+    throw err;
   }
 }
 
@@ -382,6 +419,17 @@ class HttpDonorApi implements DonorApi {
       applyZoomToDocument(clampZoom(saved));
     } catch {
       // Ignore storage errors
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pagehide', () => {
+        try {
+          if (sessionStorage.getItem(ACTIVE_TAB_SESSION_KEY) === '1') {
+            sessionStorage.setItem(TAB_UNLOADED_AT_KEY, String(Date.now()));
+          }
+        } catch {
+          // Ignore storage errors
+        }
+      });
     }
   }
 
@@ -524,7 +572,7 @@ class HttpDonorApi implements DonorApi {
     defaultFilename: string,
     options?: { landscape?: boolean; pageSize?: 'Letter' | 'A4'; noMargins?: boolean }
   ): Promise<{ canceled: boolean; filePath?: string; byteLength?: number }> {
-    printWithPageOptions(options);
+    printWithPageOptions(options, defaultFilename);
     return { canceled: false, filePath: defaultFilename };
   }
 
@@ -852,8 +900,40 @@ class HttpDonorApi implements DonorApi {
   }
 
   async getCurrentUser(): Promise<AppUser | null> {
+    let hasLiveTabSession = false;
+    try {
+      hasLiveTabSession = sessionStorage.getItem(ACTIVE_TAB_SESSION_KEY) === '1';
+      const unloadedAtRaw = sessionStorage.getItem(TAB_UNLOADED_AT_KEY);
+      if (unloadedAtRaw) {
+        sessionStorage.removeItem(TAB_UNLOADED_AT_KEY);
+        const navEntry =
+          typeof performance !== 'undefined'
+            ? (performance.getEntriesByType?.('navigation')?.[0] as
+                | PerformanceNavigationTiming
+                | undefined)
+            : undefined;
+        const isLiveReload =
+          navEntry?.type === 'reload' && Date.now() - Number(unloadedAtRaw) < 10000;
+        if (!isLiveReload) {
+          hasLiveTabSession = false;
+        }
+      }
+    } catch {
+      hasLiveTabSession = false;
+    }
+
+    if (!hasLiveTabSession) {
+      clearTabSessionMarkers();
+      await requestJson('/api/auth/logout', { method: 'POST' }).catch(() => {});
+      return null;
+    }
+
     const res = await requestJson<{ user: AppUser | null }>('/api/auth/current-user');
-    return res.user ?? null;
+    if (!res.user) {
+      clearTabSessionMarkers();
+      return null;
+    }
+    return res.user;
   }
 
   async login(username: string, password: string): Promise<AppUser | null> {
@@ -862,13 +942,22 @@ class HttpDonorApi implements DonorApi {
         method: 'POST',
         body: JSON.stringify({ username, password }),
       });
+      if (res.user) {
+        try {
+          sessionStorage.setItem(ACTIVE_TAB_SESSION_KEY, '1');
+          sessionStorage.removeItem(TAB_UNLOADED_AT_KEY);
+        } catch {
+          // Ignore storage errors
+        }
+      }
       return res.user ?? null;
     } catch {
       return null;
     }
   }
 
-  logout(): Promise<{ ok: boolean }> {
+  async logout(): Promise<{ ok: boolean }> {
+    clearTabSessionMarkers();
     return requestJson('/api/auth/logout', {
       method: 'POST',
     });

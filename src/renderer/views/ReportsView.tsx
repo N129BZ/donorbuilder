@@ -464,7 +464,24 @@ export const ReportsView: React.FC<{
         </button>
         <button
           type="button"
-          onClick={() => onExportPdf(`DonorBuilder-Report-${activeTab}.pdf`)}
+          onClick={() => {
+            const selectedDonor =
+              activeTab === 'tax-statements' && taxDonorId !== 'all'
+                ? donors.find((d) => String(d.id) === taxDonorId)
+                : undefined;
+            const reportNames: Record<ReportTab, string> = {
+              financial: 'Financial & Fund Summary Report',
+              'top-donors': 'Top Donors Ranking Report',
+              lybunt: 'LYBUNT Retention Report',
+              sybunt: 'SYBUNT Retention Report',
+              grants: 'Grants & Disbursements Report',
+              'in-kind': 'In-Kind Giving Report',
+              'tax-statements': selectedDonor
+                ? `${taxYear} Year-End Tax Statement - ${selectedDonor.display_name}`
+                : `${taxYear} Year-End Tax Statements`,
+            };
+            onExportPdf(`${reportNames[activeTab]}.pdf`);
+          }}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
         >
           <FileDown className="w-4 h-4" />

@@ -978,4 +978,52 @@ describe('DonorDatabase & Non-Profit Stewardship Logic', () => {
     expect(reloaded.document_top_margin_in).toBe(1.25);
     expect(reloaded.document_bottom_margin_in).toBe(0.5);
   });
+
+  it('imports grants and grantPayments from DonorBuilder-Archive-v1 JSON archives using the "grants" key', () => {
+    const archiveJson = JSON.stringify({
+      format: 'DonorBuilder-Archive-v1',
+      orgSettings: { org_name: 'Highland Lakes Habitat for Humanity', default_donation_fund_id: 1 },
+      funds: [{ id: 1, name: 'Home Building Fund', code: 'HBF-01', goal_amount: 200000, is_restricted: false, is_active: true }],
+      donors: [],
+      donations: [],
+      grantors: [
+        { id: 2, organization_name: 'Erbrick Charities Inc.', grantor_type: 'Private Foundation' },
+        { id: 1, organization_name: 'Highland Lakes Service League', grantor_type: 'Private Foundation' },
+      ],
+      grants: [
+        {
+          id: 6,
+          grantor_id: 1,
+          fund_id: 1,
+          grant_title: '2026 Home Building Fund',
+          status: 'Completed',
+          amount_requested: 10000,
+          amount_awarded: 3500,
+          acknowledgment_sent: true,
+        },
+        {
+          id: 5,
+          grantor_id: 2,
+          fund_id: 1,
+          grant_title: '2024 Home building fund',
+          status: 'Completed',
+          amount_requested: 10000,
+          amount_awarded: 10000,
+          acknowledgment_sent: true,
+        },
+      ],
+      grantPayments: [
+        { id: 7, grant_id: 6, payment_date: '2026-12-12', amount: 3500, payment_method: 'Check', reference_number: 'CHK 9324', thank_you_sent: true },
+        { id: 5, grant_id: 5, payment_date: '2024-12-05', amount: 10000, payment_method: 'Check', thank_you_sent: true },
+      ],
+      communityContacts: [],
+    });
+
+    const summary = db.importJsonArchive(archiveJson);
+    expect(summary.grantorsImported).toBe(2);
+    expect(summary.grantsImported).toBe(2);
+    expect(db.listGrantApplications()).toHaveLength(2);
+    expect(db.listGrantPayments()).toHaveLength(2);
+    expect(db.listGrantApplications().reduce((s, g) => s + (g.amount_received || 0), 0)).toBe(13500);
+  });
 });
