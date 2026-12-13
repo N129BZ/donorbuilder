@@ -47,9 +47,9 @@ export const ThankYouView: React.FC<{
   const [filterMode, setFilterMode] = useState<'Pending' | 'Sent' | 'All'>('Pending');
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [deleteTarget, setDeleteTarget] = useState<Donation | null>(null);
-  const [sentDate, setSentDate] = useState(todayIso());
-  const [method, setMethod] = useState<ThankYouMethod>('Mail / Printed Letter');
-  const [sentBy, setSentBy] = useState(org.signatory_name || '');
+  const [sentDate, setSentDate] = useState('');
+  const [method, setMethod] = useState<ThankYouMethod>('');
+  const [sentBy, setSentBy] = useState('');
   const [logoEnabled, setLogoEnabled] = useState(org.thank_you_logo_enabled !== false);
   const [logoPosition, setLogoPosition] = useState<ThankYouLogoPosition>(
     org.thank_you_logo_position || 'top-left'
@@ -145,9 +145,19 @@ export const ThankYouView: React.FC<{
     }
   };
 
-  const visibleDonations = donations.filter((d) =>
-    filterMode === 'All' ? true : d.thank_you_status === filterMode
-  );
+  const hasActiveFilters = Boolean(sentDate || method || sentBy.trim());
+
+  const visibleDonations = donations.filter((d) => {
+    if (filterMode !== 'All' && d.thank_you_status !== filterMode) return false;
+    if (sentDate && d.thank_you_sent_date !== sentDate) return false;
+    if (method && d.thank_you_method !== method) return false;
+    if (sentBy.trim()) {
+      const q = sentBy.trim().toLowerCase();
+      const signer = (d.thank_you_sent_by || '').trim().toLowerCase();
+      if (!signer.includes(q)) return false;
+    }
+    return true;
+  });
 
   const sortedDonations = [...visibleDonations].sort((a, b) => {
     let cmp = 0;
@@ -290,6 +300,7 @@ export const ThankYouView: React.FC<{
                 value={method}
                 onChange={(e) => setMethod(e.target.value as ThankYouMethod)}
               >
+                <option value="">Any Method</option>
                 <option value="Mail / Printed Letter">Mail / Printed Letter</option>
                 <option value="Email">Email</option>
                 <option value="Hand-Delivered">Hand-Delivered</option>
@@ -300,15 +311,36 @@ export const ThankYouView: React.FC<{
               <label className={labelCls}>Sent / Signed By</label>
               <input
                 className={`${inputCls} py-1.5 text-xs`}
+                placeholder="Any signer..."
                 value={sentBy}
                 onChange={(e) => setSentBy(e.target.value)}
               />
             </div>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSentDate('');
+                  setMethod('');
+                  setSentBy('');
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-slate-600 text-xs font-medium hover:bg-slate-50"
+                title="Clear Sent Date, Delivery Method, and Signer filters"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Clear
+              </button>
+            )}
             <button
               type="button"
               disabled={selectedIds.size === 0}
               onClick={async () => {
-                await onMarkSent(Array.from(selectedIds), sentDate, method, sentBy);
+                await onMarkSent(
+                  Array.from(selectedIds),
+                  sentDate || todayIso(),
+                  method || 'Mail / Printed Letter',
+                  sentBy.trim() || org.signatory_name || ''
+                );
                 setSelectedIds(new Set());
               }}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 disabled:opacity-40"
@@ -396,9 +428,13 @@ export const ThankYouView: React.FC<{
                 {sortedDonations.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
-                      {filterMode === 'Pending'
-                        ? 'All caught up! Every donation has been acknowledged.'
-                        : 'No donations in this view.'}
+                      {hasActiveFilters
+                        ? filterMode === 'Pending'
+                          ? 'No pending records match the selected Sent Date / Delivery Method / Signer filters (switch to Sent History or All Donations to search sent letters, or click Clear).'
+                          : 'No records match the selected Sent Date, Delivery Method, and Signer filters.'
+                        : filterMode === 'Pending'
+                          ? 'All caught up! Every donation has been acknowledged.'
+                          : 'No donations in this view.'}
                     </td>
                   </tr>
                 ) : (
@@ -455,6 +491,16 @@ export const ThankYouView: React.FC<{
                           status={d.thank_you_status}
                           sentDate={d.thank_you_sent_date}
                         />
+                        {(d.thank_you_method || d.thank_you_sent_by) && (
+                          <div className="text-[10px] text-slate-500 mt-0.5">
+                            {[
+                              d.thank_you_method ? `via ${d.thank_you_method}` : '',
+                              d.thank_you_sent_by ? `by ${d.thank_you_sent_by}` : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' • ')}
+                          </div>
+                        )}
                       </td>
                       <td
                         className="px-3 py-2.5 text-center"
