@@ -10,3 +10,4 @@ playwright-report/
 MasterDonorList.csv
 data/*
 !data/createdb/
+app-data/

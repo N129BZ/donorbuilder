@@ -1,0 +1,20 @@
+services:
+  donorbuilder:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: donorbuilder-web:latest
+    container_name: donorbuilder-web
+    restart: unless-stopped
+    ports:
+      - "0.0.0.0:${PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      DONORBUILDER_DATA_DIR: /app/data
+      DONORBUILDER_DB_PATH: /app/data/donorbuilder.sqlite
+      TZ: ${TZ:-America/Chicago}
+    volumes:
+      # Maps the host's external app-data directory (override via APP_DATA_DIR if stored outside this folder)
+      - ${APP_DATA_DIR:-./app-data}:/app/data
