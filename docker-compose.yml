@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: donorbuilder-web:latest
+    image: ghcr.io/n129bz/donorbuilder-web:latest
     container_name: donorbuilder-web
     restart: unless-stopped
     ports:
