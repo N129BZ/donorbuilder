@@ -165,9 +165,6 @@ app.post('/api/users', (req, res) => {
         display_name: String(req.body?.display_name || ''),
         role: req.body?.role === 'admin' ? 'admin' : 'user',
         password: rawPass || undefined,
-        must_change_password: req.body?.must_change_password !== undefined
-            ? Boolean(req.body.must_change_password)
-            : true,
     });
     res.json(created);
 });

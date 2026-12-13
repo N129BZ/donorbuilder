@@ -523,7 +523,7 @@ export const AdminConsoleView: React.FC<{
                 User Accounts &amp; Admin Rights
               </h2>
               <p className="text-xs text-slate-500">
-                Create app logins for team members and grant or revoke Administrator rights. New logins default to temporary password <code className="font-mono font-semibold text-slate-700">password</code> and must change it upon first sign-in.
+                Create app logins for team members and grant or revoke Administrator rights. New logins default to <code className="font-mono font-semibold text-slate-700">password</code> (accounts using the default <code className="font-mono font-semibold text-slate-700">password</code> are prompted to change it on sign-in).
               </p>
             </div>
           </div>
@@ -533,12 +533,12 @@ export const AdminConsoleView: React.FC<{
               e.preventDefault();
               setUserBusy(true);
               try {
+                const chosenPassword = newUserPassword.trim() || 'password';
                 await api.createUser({
                   username: newUsername,
                   display_name: newDisplayName,
-                  password: newUserPassword.trim() || 'password',
+                  password: chosenPassword,
                   role: newUserRole,
-                  must_change_password: true,
                 });
                 setNewUsername('');
                 setNewDisplayName('');
@@ -547,7 +547,9 @@ export const AdminConsoleView: React.FC<{
                 await refreshUsers();
                 onNotify(
                   'success',
-                  'User account created (must change password on first sign-in)'
+                  chosenPassword === 'password'
+                    ? 'User account created with default password (must change on first sign-in)'
+                    : 'User account created'
                 );
               } catch (err) {
                 onNotify('error', (err as Error).message);
@@ -678,7 +680,6 @@ export const AdminConsoleView: React.FC<{
                             try {
                               await api.updateUser(u.username, {
                                 password: resetPwValue,
-                                must_change_password: !isSelf && !isMasterAdminRow,
                               });
                               setResetPwTarget(null);
                               setResetPwValue('');

@@ -122,6 +122,7 @@ describe('Express Auth, RBAC & Master Admin HTTP API', () => {
     });
     expect(donorsAuthed.status).toBe(200);
 
+    // Creating a user with a custom non-default password does NOT set must_change_password
     const createCoAdmin = await fetch(`${baseUrl}/api/users`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
@@ -130,12 +131,13 @@ describe('Express Auth, RBAC & Master Admin HTTP API', () => {
         display_name: 'Co-Admin',
         password: 'coadmin-password',
         role: 'admin',
-        must_change_password: false,
       }),
     });
     expect(createCoAdmin.status).toBe(200);
+    const createdCoAdmin = (await createCoAdmin.json()) as { must_change_password?: boolean };
+    expect(createdCoAdmin.must_change_password).toBe(false);
 
-    // Creating a new user without specifying password defaults to "password" & must_change_password: true
+    // Creating a new user without specifying password (or with "password") sets must_change_password: true
     const createStandard = await fetch(`${baseUrl}/api/users`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
@@ -148,6 +150,28 @@ describe('Express Auth, RBAC & Master Admin HTTP API', () => {
     expect(createStandard.status).toBe(200);
     const createdAssistant = (await createStandard.json()) as { must_change_password?: boolean };
     expect(createdAssistant.must_change_password).toBe(true);
+
+    // Resetting a user's password via Admin Console to a non-default password clears must_change_password;
+    // resetting back to "password" sets must_change_password: true again
+    const resetCustomRes = await fetch(`${baseUrl}/api/users/assistant`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ password: 'CustomResetPass1' }),
+    });
+    expect(resetCustomRes.status).toBe(200);
+    expect(((await resetCustomRes.json()) as { must_change_password?: boolean }).must_change_password).toBe(
+      false
+    );
+
+    const resetDefaultRes = await fetch(`${baseUrl}/api/users/assistant`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ password: 'password' }),
+    });
+    expect(resetDefaultRes.status).toBe(200);
+    expect(
+      ((await resetDefaultRes.json()) as { must_change_password?: boolean }).must_change_password
+    ).toBe(true);
 
     // 4. Secondary admin CANNOT modify/delete @admin or run factory zero-out
     const coAdminLogin = await fetch(`${baseUrl}/api/auth/login`, {

@@ -17,5 +17,4 @@ services:
       DONORBUILDER_DB_PATH: /app/data/donorbuilder.sqlite
       TZ: ${TZ:-America/Chicago}
     volumes:
-      # Maps the host's external app-data directory (override via APP_DATA_DIR if stored outside this folder)
-      - ${APP_DATA_DIR:-./app-data}:/app/data
+      - ~/app-data:/app/data

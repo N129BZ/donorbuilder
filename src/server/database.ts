@@ -375,6 +375,21 @@ export class DonorDatabase {
       );
     }
 
+    // Ensure only accounts whose current password is the default "password" have must_change_password = 1
+    const flaggedUsers = this.db
+      .prepare('SELECT id, username, password_hash FROM users WHERE must_change_password = 1')
+      .all() as Array<{ id: number; username: string; password_hash: string }>;
+    for (const u of flaggedUsers) {
+      if (
+        u.username === 'admin' ||
+        !verifyPassphraseHash(DonorDatabase.DEFAULT_NEW_USER_PASSWORD, u.password_hash)
+      ) {
+        this.db
+          .prepare('UPDATE users SET must_change_password = 0 WHERE id = ?')
+          .run(u.id);
+      }
+    }
+
     // Ensure blank default org settings exist (empty database by default)
     const insertSetting = this.db.prepare(
       'INSERT OR IGNORE INTO org_settings (key, value) VALUES (?, ?)'
@@ -3593,7 +3608,9 @@ export class DonorDatabase {
       throw new Error('Password must be at least 4 characters long.');
     }
     const role: UserRole = input.role === 'admin' ? 'admin' : 'user';
-    const mustChange = input.must_change_password !== undefined ? Boolean(input.must_change_password) : true;
+    // Only require a password change on sign-in when the user's password is the default "password"
+    const mustChange =
+      username !== 'admin' && cleanPass === DonorDatabase.DEFAULT_NEW_USER_PASSWORD;
     const passwordHash = hashPassphrase(cleanPass);
 
     this.db
@@ -3650,8 +3667,10 @@ export class DonorDatabase {
         throw new Error('Password must be at least 4 characters long.');
       }
       nextPasswordHash = hashPassphrase(cleanPass);
+      // Flag must_change_password ONLY if the newly set password is the default "password"
+      nextMustChange =
+        norm !== 'admin' && cleanPass === DonorDatabase.DEFAULT_NEW_USER_PASSWORD;
       if (norm === 'admin') {
-        nextMustChange = false;
         const [salt, hash] = nextPasswordHash.split(':');
         this.upsertAdminSecurityValue('admin_passphrase_salt', salt);
         this.upsertAdminSecurityValue('admin_passphrase_hash', hash);
@@ -3751,9 +3770,14 @@ export class DonorDatabase {
     if (!verifyPassphraseHash(cleanPass, String(row.password_hash))) {
       return null;
     }
+    const shouldMustChange =
+      norm !== 'admin' && cleanPass === DonorDatabase.DEFAULT_NEW_USER_PASSWORD;
     this.db
-      .prepare("UPDATE users SET last_login_at = datetime('now') WHERE id = ?")
-      .run(Number(row.id));
+      .prepare(
+        "UPDATE users SET last_login_at = datetime('now'), must_change_password = ? WHERE id = ?"
+      )
+      .run(shouldMustChange ? 1 : 0, Number(row.id));
+    row.must_change_password = shouldMustChange ? 1 : 0;
     return this.mapUserRow(row);
   }
 
