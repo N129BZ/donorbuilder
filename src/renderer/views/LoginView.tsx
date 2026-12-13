@@ -46,8 +46,8 @@ export const LoginView: React.FC<{
   };
 
   return (
-    <div className="min-h-screen w-screen bg-slate-100 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-lg p-8 space-y-6">
+    <div className="min-h-dvh w-full bg-slate-100 flex items-center justify-center p-4">
+      <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-lg p-6 sm:p-8 space-y-6">
         <div className="flex items-center gap-3.5">
           <img
             src="./images/donorbuilder-icon.svg"

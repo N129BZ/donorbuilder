@@ -20,6 +20,8 @@ import {
   KeyRound,
   Sun,
   Moon,
+  Menu,
+  X,
 } from 'lucide-react';
 import type {
   AdminStatus,
@@ -167,8 +169,13 @@ export const App: React.FC = () => {
   const [csvMapperPreview, setCsvMapperPreview] = useState<CsvPreviewResult | null>(null);
   const [csvMapperReturnView, setCsvMapperReturnView] = useState<AppView>('dashboard');
 
-  // Top Header Dropdowns
+  // Top Header Dropdowns & Mobile Navigation Drawer
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  useEffect(() => {
+    setMobileNavOpen(false);
+  }, [view]);
 
   // Toast Notifications
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -924,7 +931,7 @@ export const App: React.FC = () => {
 
   if (!authChecked) {
     return (
-      <div className="h-screen w-screen flex items-center justify-center bg-slate-50 text-slate-500 text-sm">
+      <div className="h-dvh w-full flex items-center justify-center bg-slate-50 text-slate-500 text-sm">
         Checking authentication...
       </div>
     );
@@ -976,7 +983,7 @@ export const App: React.FC = () => {
 
   if (!initialLoaded) {
     return (
-      <div className="h-screen w-screen flex items-center justify-center bg-slate-50 text-slate-500 text-sm">
+      <div className="h-dvh w-full flex items-center justify-center bg-slate-50 text-slate-500 text-sm">
         Opening DonorBuilder database...
       </div>
     );
@@ -1152,27 +1159,50 @@ export const App: React.FC = () => {
 
   return (
     <div
-      className="h-screen w-screen flex overflow-hidden bg-slate-50"
+      className="h-dvh w-full flex overflow-hidden bg-slate-50 relative"
       onClick={() => {
         if (createMenuOpen) setCreateMenuOpen(false);
       }}
     >
-      {/* Left Navigation Sidebar */}
-      <aside className="no-print w-64 bg-slate-900 text-slate-200 flex flex-col shrink-0 select-none border-r border-slate-800">
-        <div className="px-5 py-4 flex items-center gap-3 border-b border-slate-800">
-          <img
-            src="./images/donorbuilder-icon.svg"
-            alt="DonorBuilder"
-            className="w-9 h-9 rounded-xl shadow-sm shrink-0"
-          />
-          <div className="min-w-0">
-            <div className="font-bold text-white text-sm tracking-tight truncate">
-              DonorBuilder
-            </div>
-            <div className="text-[11px] text-emerald-400 font-medium truncate">
-              Donor CRM &amp; Grant Management
+      {/* Mobile / Portrait-Tablet Drawer Backdrop */}
+      {mobileNavOpen && (
+        <div
+          className="no-print fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-[1px] lg:hidden"
+          onClick={() => setMobileNavOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Left Navigation Sidebar (Slide-out drawer on <lg, pinned on >=lg) */}
+      <aside
+        className={`no-print fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] lg:w-64 bg-slate-900 text-slate-200 flex flex-col shrink-0 select-none border-r border-slate-800 transform transition-transform duration-200 ease-out lg:static lg:translate-x-0 ${
+          mobileNavOpen ? 'translate-x-0 shadow-2xl lg:shadow-none' : '-translate-x-full'
+        }`}
+      >
+        <div className="px-5 py-4 flex items-center justify-between gap-3 border-b border-slate-800">
+          <div className="flex items-center gap-3 min-w-0">
+            <img
+              src="./images/donorbuilder-icon.svg"
+              alt="DonorBuilder"
+              className="w-9 h-9 rounded-xl shadow-sm shrink-0"
+            />
+            <div className="min-w-0">
+              <div className="font-bold text-white text-sm tracking-tight truncate">
+                DonorBuilder
+              </div>
+              <div className="text-[11px] text-emerald-400 font-medium truncate">
+                Donor CRM &amp; Grant Management
+              </div>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(false)}
+            className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 shrink-0"
+            aria-label="Close navigation menu"
+          >
+            <X className="w-5 h-5" />
+          </button>
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
@@ -1193,8 +1223,9 @@ export const App: React.FC = () => {
                       onClick={() => {
                         setHighlightAdminZeroOut(false);
                         setView(item.id);
+                        setMobileNavOpen(false);
                       }}
-                      className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition ${active
+                      className={`w-full flex items-center justify-between px-3 py-2.5 lg:py-2 rounded-lg text-xs font-medium transition ${active
                           ? isAdminItem
                             ? 'bg-rose-600 text-white shadow-xs'
                             : 'bg-emerald-600 text-white shadow-xs'
@@ -1280,40 +1311,57 @@ export const App: React.FC = () => {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Top In-Window Menu & Quick Actions Bar */}
-        <header className="no-print h-13 bg-white border-b border-slate-200 px-6 flex items-center justify-between shrink-0 z-20">
-          <div className="flex items-center gap-2 text-xs text-slate-500">
-            <span className="font-semibold text-slate-700">
+        <header className="no-print h-13 bg-white border-b border-slate-200 px-3 sm:px-6 flex items-center justify-between gap-2 shrink-0 z-20">
+          <div className="flex items-center gap-2 min-w-0 text-xs text-slate-500">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              className="lg:hidden relative p-2 -ml-1 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 shrink-0"
+              aria-label="Open navigation menu"
+              title="Open Menu"
+            >
+              <Menu className="w-5 h-5" />
+              {pendingThankYous > 0 && (
+                <span
+                  className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-500"
+                  aria-hidden="true"
+                />
+              )}
+            </button>
+            <span className="font-semibold text-slate-700 truncate">
               {org.org_name || 'New Non-Profit Organization'}
             </span>
-            <span>•</span>
-            <span>EIN: {org.ein || 'Unconfigured'}</span>
+            <span className="hidden md:inline shrink-0">•</span>
+            <span className="hidden md:inline shrink-0">
+              EIN: {org.ein || 'Unconfigured'}
+            </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {/* Light / Dark Theme Toggle */}
             <button
               type="button"
               onClick={handleToggleTheme}
               title={theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
               aria-label="Toggle Light/Dark Theme"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 text-xs font-medium transition"
+              className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 text-xs font-medium transition"
             >
               {theme === 'dark' ? (
                 <>
                   <Sun className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Light</span>
+                  <span className="hidden sm:inline">Light</span>
                 </>
               ) : (
                 <>
                   <Moon className="w-3.5 h-3.5 text-slate-600" />
-                  <span>Dark</span>
+                  <span className="hidden sm:inline">Dark</span>
                 </>
               )}
             </button>
 
-            {/* Accessibility Zoom Controls */}
+            {/* Accessibility Zoom Controls (shown on tablets/desktops; phones use native pinch-to-zoom) */}
             <div
-              className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 text-slate-700 text-xs"
+              className="hidden sm:inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 text-slate-700 text-xs"
               role="group"
               aria-label="Interface Zoom"
             >
@@ -1355,10 +1403,11 @@ export const App: React.FC = () => {
                 onClick={() => {
                   setCreateMenuOpen(!createMenuOpen);
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition"
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition"
               >
                 <Plus className="w-3.5 h-3.5" />
-                Quick Create
+                <span className="hidden sm:inline">Quick Create</span>
+                <span className="sm:hidden">New</span>
                 <ChevronDown className="w-3.5 h-3.5" />
               </button>
               {createMenuOpen && (
@@ -1437,7 +1486,7 @@ export const App: React.FC = () => {
         </header>
 
         {/* Scrollable Workspace */}
-        <main className="app-shell-main flex-1 overflow-y-auto p-6">
+        <main className="app-shell-main flex-1 overflow-y-auto p-3.5 sm:p-6">
           {view === 'dashboard' && (
             <DashboardView
               summary={summary}

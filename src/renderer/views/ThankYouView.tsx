@@ -768,7 +768,7 @@ export const ThankYouView: React.FC<{
           {selectedDonations.map((dn, idx) => (
             <div
               key={dn.id}
-              className={`thank-you-letter-page bg-white rounded-xl border border-slate-300 shadow-xs px-8 max-w-3xl mx-auto ${
+              className={`thank-you-letter-page bg-white rounded-xl border border-slate-300 shadow-xs px-4 sm:px-8 max-w-3xl mx-auto overflow-x-auto ${
                 idx < selectedDonations.length - 1 ? 'print-page-break' : ''
               }`}
               style={{
@@ -779,7 +779,7 @@ export const ThankYouView: React.FC<{
               <ThankYouLetterSheet
                 donation={dn}
                 org={previewOrg}
-                letterDate={sentDate}
+                letterDate={sentDate || todayIso()}
               />
             </div>
           ))}

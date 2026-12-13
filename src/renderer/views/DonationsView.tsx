@@ -777,7 +777,7 @@ export const DonationsView: React.FC<{
   });
 
   return (
-    <div className="flex flex-col h-full min-h-0 gap-5">
+    <div className="flex flex-col lg:h-full min-h-0 gap-4 sm:gap-5">
       <div className="no-print flex flex-wrap items-center justify-between gap-4 shrink-0">
         <div>
           <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
@@ -883,7 +883,7 @@ export const DonationsView: React.FC<{
       </div>
 
       {/* Table */}
-      <div className="no-print bg-white rounded-xl border border-slate-200 shadow-xs flex-1 min-h-0 flex flex-col overflow-hidden">
+      <div className="no-print bg-white rounded-xl border border-slate-200 shadow-xs flex-1 min-h-[22rem] lg:min-h-0 flex flex-col overflow-hidden">
         <div className="flex-1 overflow-auto">
           <table className="w-full text-left text-sm">
             <thead className={getTableHeaderClass(org.table_header_theme, true)}>
@@ -1085,7 +1085,7 @@ export const DonationsView: React.FC<{
 
       {/* Printable Single Letter Overlay when open */}
       {letterDonation && (
-        <div className="thank-you-letter-page bg-white rounded-xl border border-slate-300 shadow-lg p-8 max-w-3xl mx-auto">
+        <div className="thank-you-letter-page bg-white rounded-xl border border-slate-300 shadow-lg p-4 sm:p-8 max-w-3xl mx-auto overflow-x-auto">
           <div className="no-print flex flex-wrap items-center justify-between gap-2 pb-5 mb-6 border-b border-slate-200">
             <div>
               <span className="text-xs font-bold uppercase text-emerald-700">

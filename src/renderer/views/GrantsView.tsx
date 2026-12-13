@@ -569,7 +569,7 @@ export const GrantsView: React.FC<{
   });
 
   return (
-    <div className="flex flex-col h-full min-h-0 gap-5">
+    <div className="flex flex-col lg:h-full min-h-0 gap-4 sm:gap-5">
       <div className="flex flex-wrap items-center justify-between gap-4 shrink-0">
         <div>
           <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
@@ -693,7 +693,7 @@ export const GrantsView: React.FC<{
 
       {tab === 'payments' ? (
         /* Disbursements Received Ledger */
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs flex-1 min-h-0 flex flex-col overflow-hidden">
+        <div className="bg-white rounded-xl border border-slate-200 shadow-xs flex-1 min-h-[22rem] lg:min-h-0 flex flex-col overflow-hidden">
           <div className="flex-1 overflow-auto">
           <table className="w-full text-left text-sm">
             <thead className={getTableHeaderClass(org.table_header_theme, true)}>
@@ -776,7 +776,7 @@ export const GrantsView: React.FC<{
         </div>
       ) : (
         /* Grant Applications & Awards Table */
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs flex-1 min-h-0 flex flex-col overflow-hidden">
+        <div className="bg-white rounded-xl border border-slate-200 shadow-xs flex-1 min-h-[22rem] lg:min-h-0 flex flex-col overflow-hidden">
           <div className="flex-1 overflow-auto">
             <table className="w-full text-left text-sm">
               <thead className={getTableHeaderClass(org.table_header_theme, true)}>
@@ -1064,7 +1064,7 @@ export const GrantsView: React.FC<{
               <h4 className="text-xs font-bold uppercase text-slate-500 mb-2">
                 Disbursement History ({activeModalPayments.length})
               </h4>
-              <div className="border border-slate-200 rounded-xl overflow-hidden">
+              <div className="border border-slate-200 rounded-xl overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className={getTableHeaderClass(org.table_header_theme)}>
                     <tr>

@@ -503,9 +503,9 @@ export const ReportsView: React.FC<{
 
       {/* PRINTABLE REPORT SHEET */}
       {activeTab !== 'tax-statements' && bundle && (
-        <div className="bg-white rounded-xl border border-slate-200 p-7 shadow-xs space-y-6">
+        <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-7 shadow-xs space-y-6">
           {/* Formal Report Header */}
-          <div className="border-b-2 border-slate-900 pb-4 flex justify-between items-start">
+          <div className="border-b-2 border-slate-900 pb-4 flex flex-wrap justify-between items-start gap-2">
             <div>
               <h2 className="text-lg font-bold text-slate-900">{org.org_name}</h2>
               <p className="text-xs text-slate-600 font-semibold uppercase tracking-wider mt-0.5">
@@ -940,6 +940,7 @@ export const ReportsView: React.FC<{
                 <h3 className="text-xs font-bold uppercase text-slate-700 mb-2">
                   Grant Applications &amp; Awards by Stage
                 </h3>
+                <div className="overflow-x-auto">
                 <table className="w-full text-xs border border-slate-200">
                   <thead className={getTableHeaderClass(org.table_header_theme)}>
                     <tr>
@@ -976,12 +977,14 @@ export const ReportsView: React.FC<{
                     ))}
                   </tbody>
                 </table>
+                </div>
               </div>
 
               <div>
                 <h3 className="text-xs font-bold uppercase text-slate-700 mb-2">
                   Grant Payments Received in Selected Period ({bundle.grantPaymentsInPeriod.length})
                 </h3>
+                <div className="overflow-x-auto">
                 <table className="w-full text-xs border border-slate-200">
                   <thead className={getTableHeaderClass(org.table_header_theme)}>
                     <tr>
@@ -1014,6 +1017,7 @@ export const ReportsView: React.FC<{
                     ))}
                   </tbody>
                 </table>
+                </div>
               </div>
             </div>
           )}
