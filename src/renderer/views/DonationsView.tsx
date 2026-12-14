@@ -81,6 +81,7 @@ export const DonationFormModal: React.FC<{
     in_kind_description: '',
     tribute_type: '',
     tribute_name: '',
+    personal_delivery: false,
     thank_you_status: 'Pending',
     thank_you_sent_date: '',
     thank_you_method: '',
@@ -118,6 +119,7 @@ export const DonationFormModal: React.FC<{
         in_kind_description: editingDonation.in_kind_description,
         tribute_type: editingDonation.tribute_type,
         tribute_name: editingDonation.tribute_name,
+        personal_delivery: Boolean(editingDonation.personal_delivery),
         thank_you_status: editingDonation.thank_you_status,
         thank_you_sent_date: editingDonation.thank_you_sent_date,
         thank_you_method: editingDonation.thank_you_method,
@@ -138,6 +140,29 @@ export const DonationFormModal: React.FC<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, editingDonation?.id, preselectedDonorId]);
 
+  const findExactDonorMatch = React.useCallback(
+    (rawQuery: string): Donor | undefined => {
+      const q = rawQuery.trim().toLowerCase();
+      if (!q) return undefined;
+      const exactMatches = donors.filter((d) => {
+        const label = formatDonorLabel(d).trim().toLowerCase();
+        const display = (d.display_name || '').trim().toLowerCase();
+        const envelope = (d.envelope_name || '').trim().toLowerCase();
+        const full = `${d.first_name || ''} ${d.last_name || ''}`.trim().toLowerCase();
+        const orgName = (d.organization_name || '').trim().toLowerCase();
+        return (
+          label === q ||
+          display === q ||
+          envelope === q ||
+          (full !== '' && full === q) ||
+          (orgName !== '' && orgName === q)
+        );
+      });
+      return exactMatches.length === 1 ? exactMatches[0] : undefined;
+    },
+    [donors]
+  );
+
   const matchingDonors = React.useMemo(() => {
     const q = donorSearch.trim().toLowerCase();
     if (!q) return donors.slice(0, 50);
@@ -145,6 +170,7 @@ export const DonationFormModal: React.FC<{
       .filter((d) => {
         const hay = [
           d.display_name,
+          d.envelope_name,
           d.first_name,
           d.last_name,
           d.organization_name,
@@ -181,23 +207,53 @@ export const DonationFormModal: React.FC<{
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.donor_id) {
-      setDonorError('Please select a donor from the search results.');
+    let resolvedDonorId = form.donor_id;
+    let resolvedDonor: Donor | undefined = resolvedDonorId
+      ? donors.find((d) => d.id === resolvedDonorId)
+      : undefined;
+
+    if (!resolvedDonorId) {
+      const autoMatched =
+        findExactDonorMatch(donorSearch) ||
+        (donorSearch.trim() && matchingDonors.length === 1 ? matchingDonors[0] : undefined);
+      if (autoMatched) {
+        resolvedDonorId = autoMatched.id;
+        resolvedDonor = autoMatched;
+        setDonorSearch(formatDonorLabel(autoMatched));
+      }
+    }
+
+    if (!resolvedDonorId) {
+      setDonorError(
+        donorSearch.trim() && matchingDonors.length === 0
+          ? `No donor or anonymous code matches "${donorSearch.trim()}". Select from the list or add the code in Admin Console.`
+          : 'Please select a donor from the search results.'
+      );
       setDonorDropdownOpen(true);
       return;
     }
+
+    const payload: DonationInput = {
+      ...form,
+      donor_id: resolvedDonorId,
+      ...(resolvedDonor?.is_anonymous_default && !editingDonation
+        ? { is_anonymous: true }
+        : {}),
+    };
+
     const match = existingDonations.find(
       (dn) =>
         dn.id !== editingDonation?.id &&
-        dn.donor_id === form.donor_id &&
-        dn.donation_date === form.donation_date &&
-        Math.abs(Number(dn.amount) - Number(form.amount)) < 0.005
+        dn.donor_id === payload.donor_id &&
+        dn.donation_date === payload.donation_date &&
+        Math.abs(Number(dn.amount) - Number(payload.amount)) < 0.005
     );
     if (match) {
+      setForm(payload);
       setDuplicateMatch(match);
       return;
     }
-    await onSave(form, editingDonation?.id);
+    await onSave(payload, editingDonation?.id);
     onClose();
   };
 
@@ -231,18 +287,48 @@ export const DonationFormModal: React.FC<{
                   className={`${inputCls} pl-9 pr-8`}
                   value={donorSearch}
                   onFocus={() => setDonorDropdownOpen(true)}
-                  onBlur={() => {
+                  onBlur={(e) => {
+                    const blurredVal = e.currentTarget.value;
                     // Delay closing so click on a dropdown option registers first
-                    setTimeout(() => setDonorDropdownOpen(false), 150);
+                    setTimeout(() => {
+                      setDonorDropdownOpen(false);
+                      const exact = findExactDonorMatch(blurredVal);
+                      if (exact) {
+                        setDonorSearch(formatDonorLabel(exact));
+                        setDonorError('');
+                        setForm((prev) =>
+                          prev.donor_id
+                            ? prev
+                            : {
+                                ...prev,
+                                donor_id: exact.id,
+                                ...(exact.is_anonymous_default && !editingDonation
+                                  ? { is_anonymous: true }
+                                  : {}),
+                              }
+                        );
+                      }
+                    }, 150);
                   }}
                   onChange={(e) => {
                     const val = e.target.value;
                     setDonorSearch(val);
                     setDonorError('');
                     setDonorDropdownOpen(true);
-                    const selected = donors.find((d) => d.id === form.donor_id);
-                    if (!selected || formatDonorLabel(selected) !== val) {
-                      setForm((prev) => ({ ...prev, donor_id: 0 }));
+                    const exact = findExactDonorMatch(val);
+                    if (exact) {
+                      setForm((prev) => ({
+                        ...prev,
+                        donor_id: exact.id,
+                        ...(exact.is_anonymous_default && !editingDonation
+                          ? { is_anonymous: true }
+                          : {}),
+                      }));
+                    } else {
+                      const selected = donors.find((d) => d.id === form.donor_id);
+                      if (!selected || formatDonorLabel(selected) !== val) {
+                        setForm((prev) => ({ ...prev, donor_id: 0 }));
+                      }
                     }
                   }}
                 />
@@ -278,7 +364,13 @@ export const DonationFormModal: React.FC<{
                           type="button"
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={() => {
-                            setForm((prev) => ({ ...prev, donor_id: d.id }));
+                            setForm((prev) => ({
+                              ...prev,
+                              donor_id: d.id,
+                              ...(d.is_anonymous_default && !editingDonation
+                                ? { is_anonymous: true }
+                                : {}),
+                            }));
                             setDonorSearch(formatDonorLabel(d));
                             setDonorError('');
                             setDonorDropdownOpen(false);
@@ -548,9 +640,40 @@ export const DonationFormModal: React.FC<{
 
           {/* Thank-You Letter Tracking */}
           <div className="bg-amber-50/60 rounded-xl p-3.5 border border-amber-200 space-y-3">
-            <p className="text-xs font-bold uppercase tracking-wider text-amber-900">
-              Thank-You Letter &amp; Receipt Tracking
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-bold uppercase tracking-wider text-amber-900">
+                Thank-You Letter &amp; Receipt Tracking
+              </p>
+              <label
+                className="inline-flex items-center gap-2 text-xs font-semibold text-amber-950 bg-white/80 px-2.5 py-1 rounded-lg border border-amber-300 cursor-pointer select-none"
+                title="Leave name/address, salutation, and script signature blank when printing so they can be hand-written and hand-delivered"
+              >
+                <input
+                  type="checkbox"
+                  checked={Boolean(form.personal_delivery)}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setForm((prev) => ({
+                      ...prev,
+                      personal_delivery: checked,
+                      ...(checked
+                        ? {
+                            thank_you_status: 'Pending',
+                            thank_you_sent_date: '',
+                          }
+                        : {}),
+                    }));
+                  }}
+                  className="rounded border-amber-400 text-emerald-600"
+                />
+                Personal Delivery?
+              </label>
+            </div>
+            {form.personal_delivery && (
+              <p className="text-[11px] text-amber-900 bg-amber-100/60 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                <strong>Personal Delivery active:</strong> Printed Thank-You letters and Year-End Tax Statements will omit the recipient name/address block, salutation, and script signature for handwritten completion, and Delivery Method will automatically record as <strong>Hand-Delivered</strong> when printed.
+              </p>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <div>
                 <label className={labelCls}>Thank-You Status</label>
@@ -568,8 +691,11 @@ export const DonationFormModal: React.FC<{
                           : '',
                       thank_you_method:
                         nextStatus === 'Sent'
-                          ? prev.thank_you_method || 'Mail / Printed Letter'
-                          : '',
+                          ? prev.thank_you_method ||
+                            (prev.personal_delivery ? 'Hand-Delivered' : 'Mail / Printed Letter')
+                          : prev.personal_delivery
+                            ? prev.thank_you_method
+                            : '',
                     }));
                   }}
                 >
@@ -592,7 +718,7 @@ export const DonationFormModal: React.FC<{
                 <label className={labelCls}>Delivery Method</label>
                 <select
                   className={inputCls}
-                  disabled={form.thank_you_status !== 'Sent'}
+                  disabled={form.thank_you_status !== 'Sent' && !form.personal_delivery}
                   value={form.thank_you_method}
                   onChange={(e) =>
                     setForm({ ...form, thank_you_method: e.target.value as ThankYouMethod })
@@ -681,6 +807,7 @@ export const DonationsView: React.FC<{
     method: ThankYouMethod,
     sentBy: string
   ) => Promise<void>;
+  onRecordPersonalDeliveryPrint?: (ids: number[]) => Promise<void>;
   onExportCsv: () => Promise<void>;
   onExportPdf: (filename: string) => Promise<void>;
   onPrint: () => Promise<void>;
@@ -694,6 +821,7 @@ export const DonationsView: React.FC<{
   onSaveDonation,
   onDeleteDonation,
   onMarkThankYouSent,
+  onRecordPersonalDeliveryPrint,
   onExportCsv,
   onExportPdf,
   onPrint,
@@ -1017,10 +1145,17 @@ export const DonationsView: React.FC<{
                       )}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
-                      <ThankYouBadge
-                        status={dn.thank_you_status}
-                        sentDate={dn.thank_you_sent_date}
-                      />
+                      <div className="flex flex-wrap items-center gap-1">
+                        <ThankYouBadge
+                          status={dn.thank_you_status}
+                          sentDate={dn.thank_you_sent_date}
+                        />
+                        {dn.personal_delivery && (
+                          <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-900 border border-amber-200">
+                            Personal Delivery
+                          </span>
+                        )}
+                      </div>
                       {dn.thank_you_method && (
                         <div className="text-[10px] text-slate-400 mt-0.5">
                           via {dn.thank_you_method}
@@ -1044,7 +1179,7 @@ export const DonationsView: React.FC<{
                               onMarkThankYouSent(
                                 [dn.id],
                                 todayIso(),
-                                'Mail / Printed Letter',
+                                dn.personal_delivery ? 'Hand-Delivered' : 'Mail / Printed Letter',
                                 org.signatory_name
                               )
                             }
@@ -1100,16 +1235,20 @@ export const DonationsView: React.FC<{
                 <button
                   type="button"
                   onClick={async () => {
+                    const deliveryMethod: ThankYouMethod = letterDonation.personal_delivery
+                      ? 'Hand-Delivered'
+                      : 'Mail / Printed Letter';
                     await onMarkThankYouSent(
                       [letterDonation.id],
                       todayIso(),
-                      'Mail / Printed Letter',
+                      deliveryMethod,
                       org.signatory_name
                     );
                     setLetterDonation({
                       ...letterDonation,
                       thank_you_status: 'Sent',
                       thank_you_sent_date: todayIso(),
+                      thank_you_method: deliveryMethod,
                     });
                   }}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700"
@@ -1120,9 +1259,17 @@ export const DonationsView: React.FC<{
               )}
               <button
                 type="button"
-                onClick={() =>
-                  onExportPdf(`ThankYou-${letterDonation.receipt_number || letterDonation.id}.pdf`)
-                }
+                onClick={async () => {
+                  await onExportPdf(
+                    `ThankYou-${letterDonation.receipt_number || letterDonation.id}.pdf`
+                  );
+                  if (letterDonation.personal_delivery) {
+                    await onRecordPersonalDeliveryPrint?.([letterDonation.id]);
+                    setLetterDonation((prev) =>
+                      prev ? { ...prev, thank_you_method: 'Hand-Delivered' } : prev
+                    );
+                  }
+                }}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
               >
                 <FileDown className="w-3.5 h-3.5" />
@@ -1130,7 +1277,15 @@ export const DonationsView: React.FC<{
               </button>
               <button
                 type="button"
-                onClick={onPrint}
+                onClick={async () => {
+                  await onPrint();
+                  if (letterDonation.personal_delivery) {
+                    await onRecordPersonalDeliveryPrint?.([letterDonation.id]);
+                    setLetterDonation((prev) =>
+                      prev ? { ...prev, thank_you_method: 'Hand-Delivered' } : prev
+                    );
+                  }
+                }}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
               >
                 <Printer className="w-3.5 h-3.5" />

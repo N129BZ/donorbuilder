@@ -34,7 +34,9 @@ export const SettingsView: React.FC<{
     const [form, setForm] = useState<OrgSettings>(org);
     const headerTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
     const thankYouTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+    const personalThankYouTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
     const taxBodyTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+    const personalTaxBodyTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
     const taxFooterTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
 
     const autoResizeTextarea = (el: HTMLTextAreaElement | null) => {
@@ -56,8 +58,16 @@ export const SettingsView: React.FC<{
     }, [form.thank_you_template]);
 
     React.useEffect(() => {
+      autoResizeTextarea(personalThankYouTextareaRef.current);
+    }, [form.personal_delivery_thank_you_template]);
+
+    React.useEffect(() => {
       autoResizeTextarea(taxBodyTextareaRef.current);
     }, [form.tax_statement_body_template]);
+
+    React.useEffect(() => {
+      autoResizeTextarea(personalTaxBodyTextareaRef.current);
+    }, [form.personal_delivery_tax_statement_body_template]);
 
     React.useEffect(() => {
       autoResizeTextarea(taxFooterTextareaRef.current);
@@ -642,6 +652,52 @@ export const SettingsView: React.FC<{
               />
             </div>
 
+            <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 space-y-2">
+              <div>
+                <label className={`${labelCls} mb-0`}>
+                  Personal Delivery Thank-You Template
+                </label>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Used when <strong>Personal Delivery?</strong> is checked on a donation. Name/address block, salutation, and script signature are left blank so they can be hand-written by the Board President.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {mergePlaceholders
+                  .filter((ph) => ph !== '{{salutation}}' && ph !== '{{donor_name}}')
+                  .map((ph) => (
+                    <button
+                      key={ph}
+                      type="button"
+                      onClick={() =>
+                        setForm({
+                          ...form,
+                          personal_delivery_thank_you_template: `${
+                            form.personal_delivery_thank_you_template ??
+                            'On behalf of {{org_name}}, thank you sincerely for your generous gift of {{amount}} received on {{donation_date}} in support of our {{fund_name}}.{{tribute_note}}\n\nYour partnership directly sustains our mission and makes a lasting impact in our community.\n\n{{tax_statement}}'
+                          } ${ph}`,
+                        })
+                      }
+                      className="px-2 py-0.5 text-[11px] font-mono bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 rounded border border-slate-200"
+                      title="Click to append placeholder"
+                    >
+                      {ph}
+                    </button>
+                  ))}
+              </div>
+              <textarea
+                ref={personalThankYouTextareaRef}
+                rows={4}
+                className={`${inputCls} font-mono text-xs leading-relaxed overflow-hidden resize-none bg-white`}
+                value={
+                  form.personal_delivery_thank_you_template ??
+                  'On behalf of {{org_name}}, thank you sincerely for your generous gift of {{amount}} received on {{donation_date}} in support of our {{fund_name}}.{{tribute_note}}\n\nYour partnership directly sustains our mission and makes a lasting impact in our community.\n\n{{tax_statement}}'
+                }
+                onChange={(e) =>
+                  setForm({ ...form, personal_delivery_thank_you_template: e.target.value })
+                }
+              />
+            </div>
+
             <div>
               <div className="flex flex-wrap items-center justify-between gap-4 mb-1">
                 <label className={`${labelCls} mb-0`}>Year-End Tax Statement Body Template</label>
@@ -756,6 +812,59 @@ export const SettingsView: React.FC<{
                 }
                 onChange={(e) =>
                   setForm({ ...form, tax_statement_body_template: e.target.value })
+                }
+              />
+            </div>
+
+            <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 space-y-2">
+              <div>
+                <label className={`${labelCls} mb-0`}>
+                  Personal Delivery Year-End Tax Statement Template
+                </label>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Used for annual tax statements of Personal Delivery / coded anonymous donors. Top name/address lines, salutation, and script signature are omitted for handwritten completion.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  '{{org_name}}',
+                  '{{year}}',
+                  '{{ein}}',
+                  '{{donations_table}}',
+                  '{{tax_statement}}',
+                ].map((ph) => (
+                  <button
+                    key={ph}
+                    type="button"
+                    onClick={() =>
+                      setForm({
+                        ...form,
+                        personal_delivery_tax_statement_body_template: `${
+                          form.personal_delivery_tax_statement_body_template ??
+                          'Thank you for your generous support of {{org_name}} during {{year}}. Below is your official itemized annual contribution record for tax filing purposes.\n\n{{donations_table}}'
+                        } ${ph}`,
+                      })
+                    }
+                    className="px-2 py-0.5 text-[11px] font-mono bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 rounded border border-slate-200"
+                    title="Click to append placeholder"
+                  >
+                    {ph}
+                  </button>
+                ))}
+              </div>
+              <textarea
+                ref={personalTaxBodyTextareaRef}
+                rows={4}
+                className={`${inputCls} font-mono text-xs leading-relaxed overflow-hidden resize-none bg-white`}
+                value={
+                  form.personal_delivery_tax_statement_body_template ??
+                  'Thank you for your generous support of {{org_name}} during {{year}}. Below is your official itemized annual contribution record for tax filing purposes.\n\n{{donations_table}}'
+                }
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    personal_delivery_tax_statement_body_template: e.target.value,
+                  })
                 }
               />
             </div>

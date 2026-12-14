@@ -95,9 +95,11 @@ const fallbackOrg: OrgSettings = {
   signatory_name: '',
   signatory_title: '',
   thank_you_template: '',
+  personal_delivery_thank_you_template: '',
   tax_statement_boilerplate: '',
   document_header_template: '',
   tax_statement_body_template: '',
+  personal_delivery_tax_statement_body_template: '',
   tax_statement_footer_template: '',
   tax_statement_table_font_size: 10,
   tax_statement_table_header_font_size: 10,
@@ -854,6 +856,17 @@ export const App: React.FC = () => {
       await refreshAll();
     });
   };
+
+  const handleRecordPersonalDeliveryPrint = useCallback(
+    async (ids: number[]) => {
+      if (!ids.length) return;
+      const count = await api.recordPersonalDeliveryPrint(ids);
+      if (count > 0) {
+        await refreshAll();
+      }
+    },
+    [refreshAll]
+  );
 
   const handleSaveGrantor = async (input: GrantorInput, id?: number) => {
     await withWaitCursor(async () => {
@@ -1622,6 +1635,7 @@ export const App: React.FC = () => {
               onSaveDonation={handleSaveDonation}
               onDeleteDonation={handleDeleteDonation}
               onMarkThankYouSent={handleMarkThankYouSent}
+              onRecordPersonalDeliveryPrint={handleRecordPersonalDeliveryPrint}
               onExportCsv={handleExportDonationsCsv}
               onExportPdf={handleExportPdf}
               onPrint={handlePrint}
@@ -1642,6 +1656,7 @@ export const App: React.FC = () => {
                 });
               }}
               onMarkSent={handleMarkThankYouSent}
+              onRecordPersonalDeliveryPrint={handleRecordPersonalDeliveryPrint}
               onExportPdf={handleExportPdf}
               onPrint={handlePrint}
               onEditDonation={(donation) => {

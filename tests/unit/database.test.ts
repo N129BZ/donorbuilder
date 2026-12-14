@@ -1034,4 +1034,102 @@ describe('DonorDatabase & Non-Profit Stewardship Logic', () => {
     expect(db.listGrantPayments()).toHaveLength(2);
     expect(db.listGrantApplications().reduce((s, g) => s + (g.amount_received || 0), 0)).toBe(13500);
   });
+
+  it('maps confidential anonymous donor codes, tracks personal delivery prints, and renders blank-salutation templates', () => {
+    const org = db.updateOrgSettings({
+      org_name: 'Highland Lakes Habitat',
+      ein: '12-3456789',
+    });
+
+    // 1. Create an anonymous donor code mapping -> auto-creates a coded donor profile without leaking the real name
+    const mapped = db.createAnonymousDonorCode({
+      code: 'ANON-101',
+      donor_name: 'Robert & Susan Miller',
+      notes: 'Board President hand-delivers',
+    });
+    expect(mapped.code).toBe('ANON-101');
+    expect(mapped.donor_name).toBe('Robert & Susan Miller');
+    expect(mapped.donor_id).toBeGreaterThan(0);
+
+    const codedDonor = db.getDonor(mapped.donor_id!)!;
+    expect(codedDonor.display_name).toBe('ANON-101');
+    expect(codedDonor.envelope_name).toBe('ANON-101');
+    expect(codedDonor.is_anonymous_default).toBe(true);
+    expect(JSON.stringify(codedDonor)).not.toContain('Miller');
+
+    // Duplicate code is rejected case-insensitively
+    expect(() =>
+      db.createAnonymousDonorCode({ code: 'anon-101', donor_name: 'Other Person' })
+    ).toThrow(/already mapped/i);
+
+    // 2. Record a Personal Delivery donation under the coded donor
+    const personalDonation = db.createDonation({
+      donor_id: codedDonor.id,
+      fund_id: null,
+      donation_date: '2026-12-10',
+      amount: 2500,
+      tax_deductible_amount: 2500,
+      payment_method: 'Check',
+      reference_number: 'CHK-881',
+      donation_type: 'One-Time',
+      campaign_name: 'Year-End',
+      is_anonymous: true,
+      goods_services_provided: false,
+      goods_services_description: '',
+      goods_services_value: 0,
+      in_kind_description: '',
+      tribute_type: '',
+      tribute_name: '',
+      personal_delivery: true,
+      thank_you_status: 'Pending',
+      thank_you_sent_date: '',
+      thank_you_method: '',
+      thank_you_sent_by: '',
+      receipt_number: '',
+      notes: '',
+    });
+    expect(personalDonation.personal_delivery).toBe(true);
+    expect(personalDonation.thank_you_status).toBe('Pending');
+
+    // Code listing reflects recorded gift count and total
+    const codeList = db.listAnonymousDonorCodes();
+    expect(codeList).toHaveLength(1);
+    expect(codeList[0].donation_count).toBe(1);
+    expect(codeList[0].total_donated).toBe(2500);
+
+    // 3. Printing the Personal Delivery letter records Delivery Method as 'Hand-Delivered'
+    const printCount = db.recordPersonalDeliveryPrint([personalDonation.id]);
+    expect(printCount).toBe(1);
+    const afterPrint = db.getDonation(personalDonation.id)!;
+    expect(afterPrint.thank_you_method).toBe('Hand-Delivered');
+    expect(afterPrint.thank_you_status).toBe('Pending');
+
+    // 4. Personal Delivery Thank-You template omits "Dear ..." salutation and coded donor name
+    const letterBody = renderThankYouLetterBody(afterPrint, org);
+    expect(letterBody).not.toMatch(/Dear/i);
+    expect(letterBody).not.toContain('ANON-101');
+    expect(letterBody).toContain('$2,500.00');
+    expect(letterBody).toContain('Highland Lakes Habitat');
+
+    // 5. Batch markThankYouSent with empty method preserves 'Hand-Delivered' for Personal Delivery
+    db.markThankYouSent([personalDonation.id], '2026-12-13', '', 'Board President');
+    const afterSent = db.getDonation(personalDonation.id)!;
+    expect(afterSent.thank_you_status).toBe('Sent');
+    expect(afterSent.thank_you_method).toBe('Hand-Delivered');
+
+    // 6. Year-End Tax Statement flags personal_delivery: true for the coded donor
+    const statements = db.getAnnualTaxStatements(2026, codedDonor.id);
+    expect(statements).toHaveLength(1);
+    expect(statements[0].personal_delivery).toBe(true);
+
+    // 7. Renaming the code updates the linked coded donor profile seamlessly
+    const renamed = db.updateAnonymousDonorCode(mapped.id, { code: 'ANON-202' });
+    expect(renamed.code).toBe('ANON-202');
+    expect(db.getDonor(mapped.donor_id!)?.display_name).toBe('ANON-202');
+
+    db.deleteAnonymousDonorCode(mapped.id);
+    expect(db.listAnonymousDonorCodes()).toHaveLength(0);
+    // Underlying coded donor & donation history remain intact
+    expect(db.getDonation(personalDonation.id)).not.toBeNull();
+  });
 });

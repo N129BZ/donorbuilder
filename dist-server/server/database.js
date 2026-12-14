@@ -32,9 +32,15 @@ On behalf of {{org_name}}, thank you sincerely for your generous gift of {{amoun
 Your partnership directly sustains our mission and makes a lasting impact in our community.
 
 {{tax_statement}}`,
+    personal_delivery_thank_you_template: `On behalf of {{org_name}}, thank you sincerely for your generous gift of {{amount}} received on {{donation_date}} in support of our {{fund_name}}.{{tribute_note}}
+
+Your partnership directly sustains our mission and makes a lasting impact in our community.
+
+{{tax_statement}}`,
     tax_statement_boilerplate: 'No goods or services were provided in exchange for this contribution. {{org_name}} is a registered 501(c)(3) tax-exempt non-profit organization (EIN: {{ein}}). Please retain this letter for your tax records.',
     document_header_template: '{{address_line1}}\n{{city_state_zip}}\n{{phone}}\nEIN: {{ein}}',
     tax_statement_body_template: 'Dear {{salutation}}, thank you for your generous support of {{org_name}} during {{year}}. Below is your official itemized annual contribution record for tax filing purposes.\n\n{{donations_table}}',
+    personal_delivery_tax_statement_body_template: 'Thank you for your generous support of {{org_name}} during {{year}}. Below is your official itemized annual contribution record for tax filing purposes.\n\n{{donations_table}}',
     tax_statement_footer_template: 'With sincere thanks for your support in {{year}},\n\n{{signature}}\n{{signatory_name}}\n{{signatory_title}}\n{{org_name}}',
     tax_statement_table_font_size: 10,
     tax_statement_table_header_font_size: 10,
@@ -174,6 +180,7 @@ class DonorDatabase {
         in_kind_description TEXT NOT NULL DEFAULT '',
         tribute_type TEXT NOT NULL DEFAULT '',
         tribute_name TEXT NOT NULL DEFAULT '',
+        personal_delivery INTEGER NOT NULL DEFAULT 0,
         thank_you_status TEXT NOT NULL DEFAULT 'Pending',
         thank_you_sent_date TEXT NOT NULL DEFAULT '',
         thank_you_method TEXT NOT NULL DEFAULT '',
@@ -311,7 +318,24 @@ class DonorDatabase {
 
       CREATE INDEX IF NOT EXISTS idx_user_sessions_user_id ON user_sessions(user_id);
       CREATE INDEX IF NOT EXISTS idx_user_sessions_expires_at ON user_sessions(expires_at);
+
+      CREATE TABLE IF NOT EXISTS anonymous_donor_codes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        code TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        donor_name TEXT NOT NULL,
+        notes TEXT NOT NULL DEFAULT '',
+        donor_id INTEGER REFERENCES donors(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
     `);
+        // Auto-migrate existing donations table if created before personal_delivery was added
+        const donationCols = this.db
+            .prepare('PRAGMA table_info(donations)')
+            .all();
+        if (!donationCols.some((c) => c.name === 'personal_delivery')) {
+            this.db.exec('ALTER TABLE donations ADD COLUMN personal_delivery INTEGER NOT NULL DEFAULT 0;');
+        }
         // Auto-migrate existing users table if created before newer columns were added
         const userCols = this.db.prepare('PRAGMA table_info(users)').all();
         if (!userCols.some((c) => c.name === 'must_change_password')) {
@@ -398,9 +422,13 @@ class DonorDatabase {
             signatory_name: map.signatory_name ?? BLANK_ORG_SETTINGS.signatory_name,
             signatory_title: map.signatory_title ?? BLANK_ORG_SETTINGS.signatory_title,
             thank_you_template: map.thank_you_template ?? BLANK_ORG_SETTINGS.thank_you_template,
+            personal_delivery_thank_you_template: map.personal_delivery_thank_you_template ??
+                BLANK_ORG_SETTINGS.personal_delivery_thank_you_template,
             tax_statement_boilerplate: map.tax_statement_boilerplate ?? BLANK_ORG_SETTINGS.tax_statement_boilerplate,
             document_header_template: map.document_header_template ?? BLANK_ORG_SETTINGS.document_header_template,
             tax_statement_body_template: map.tax_statement_body_template ?? BLANK_ORG_SETTINGS.tax_statement_body_template,
+            personal_delivery_tax_statement_body_template: map.personal_delivery_tax_statement_body_template ??
+                BLANK_ORG_SETTINGS.personal_delivery_tax_statement_body_template,
             tax_statement_footer_template: map.tax_statement_footer_template ?? BLANK_ORG_SETTINGS.tax_statement_footer_template,
             tax_statement_table_font_size: Number.isFinite(Number(map.tax_statement_table_font_size))
                 ? Number(map.tax_statement_table_font_size)
@@ -806,6 +834,7 @@ class DonorDatabase {
             in_kind_description: String(r.in_kind_description || ''),
             tribute_type: r.tribute_type || '',
             tribute_name: String(r.tribute_name || ''),
+            personal_delivery: Boolean(r.personal_delivery),
             thank_you_status: r.thank_you_status || 'Pending',
             thank_you_sent_date: String(r.thank_you_sent_date || ''),
             thank_you_method: r.thank_you_method || '',
@@ -934,11 +963,11 @@ class DonorDatabase {
           donor_id, fund_id, donation_date, amount, tax_deductible_amount,
           payment_method, reference_number, donation_type, campaign_name,
           is_anonymous, goods_services_provided, goods_services_description, goods_services_value,
-          in_kind_description, tribute_type, tribute_name,
+          in_kind_description, tribute_type, tribute_name, personal_delivery,
           thank_you_status, thank_you_sent_date, thank_you_method, thank_you_sent_by,
           receipt_number, notes
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-            .run(input.donor_id, input.fund_id ?? null, input.donation_date, amount, taxDeductible, input.payment_method || 'Check', (input.reference_number || '').trim(), input.donation_type || 'One-Time', (input.campaign_name || '').trim(), input.is_anonymous ? 1 : 0, input.goods_services_provided ? 1 : 0, (input.goods_services_description || '').trim(), goodsVal, (input.in_kind_description || '').trim(), input.tribute_type || '', (input.tribute_name || '').trim(), input.thank_you_status || 'Pending', input.thank_you_sent_date || '', input.thank_you_method || '', (input.thank_you_sent_by || '').trim(), (input.receipt_number || '').trim(), (input.notes || '').trim());
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+            .run(input.donor_id, input.fund_id ?? null, input.donation_date, amount, taxDeductible, input.payment_method || 'Check', (input.reference_number || '').trim(), input.donation_type || 'One-Time', (input.campaign_name || '').trim(), input.is_anonymous ? 1 : 0, input.goods_services_provided ? 1 : 0, (input.goods_services_description || '').trim(), goodsVal, (input.in_kind_description || '').trim(), input.tribute_type || '', (input.tribute_name || '').trim(), input.personal_delivery ? 1 : 0, input.thank_you_status || 'Pending', input.thank_you_sent_date || '', input.thank_you_method || '', (input.thank_you_sent_by || '').trim(), (input.receipt_number || '').trim(), (input.notes || '').trim());
         const newId = Number(res.lastInsertRowid);
         if (!input.receipt_number || !input.receipt_number.trim()) {
             const receiptNo = this.generateReceiptNumber(input.donation_date, newId);
@@ -963,11 +992,11 @@ class DonorDatabase {
           donor_id = ?, fund_id = ?, donation_date = ?, amount = ?, tax_deductible_amount = ?,
           payment_method = ?, reference_number = ?, donation_type = ?, campaign_name = ?,
           is_anonymous = ?, goods_services_provided = ?, goods_services_description = ?, goods_services_value = ?,
-          in_kind_description = ?, tribute_type = ?, tribute_name = ?,
+          in_kind_description = ?, tribute_type = ?, tribute_name = ?, personal_delivery = ?,
           thank_you_status = ?, thank_you_sent_date = ?, thank_you_method = ?, thank_you_sent_by = ?,
           receipt_number = ?, notes = ?, updated_at = datetime('now')
         WHERE id = ?`)
-            .run(m.donor_id, m.fund_id ?? null, m.donation_date, amount, taxDeductible, m.payment_method, (m.reference_number || '').trim(), m.donation_type, (m.campaign_name || '').trim(), m.is_anonymous ? 1 : 0, m.goods_services_provided ? 1 : 0, (m.goods_services_description || '').trim(), goodsVal, (m.in_kind_description || '').trim(), m.tribute_type || '', (m.tribute_name || '').trim(), m.thank_you_status, m.thank_you_sent_date || '', m.thank_you_method || '', (m.thank_you_sent_by || '').trim(), (m.receipt_number || existing.receipt_number).trim(), (m.notes || '').trim(), id);
+            .run(m.donor_id, m.fund_id ?? null, m.donation_date, amount, taxDeductible, m.payment_method, (m.reference_number || '').trim(), m.donation_type, (m.campaign_name || '').trim(), m.is_anonymous ? 1 : 0, m.goods_services_provided ? 1 : 0, (m.goods_services_description || '').trim(), goodsVal, (m.in_kind_description || '').trim(), m.tribute_type || '', (m.tribute_name || '').trim(), m.personal_delivery ? 1 : 0, m.thank_you_status, m.thank_you_sent_date || '', m.thank_you_method || '', (m.thank_you_sent_by || '').trim(), (m.receipt_number || existing.receipt_number).trim(), (m.notes || '').trim(), id);
         return this.getDonation(id);
     }
     deleteDonation(id) {
@@ -979,15 +1008,42 @@ class DonorDatabase {
         const stmt = this.db.prepare(`UPDATE donations
        SET thank_you_status = 'Sent',
            thank_you_sent_date = ?,
-           thank_you_method = ?,
+           thank_you_method = CASE
+             WHEN ? != '' THEN ?
+             WHEN personal_delivery = 1 THEN 'Hand-Delivered'
+             ELSE 'Mail / Printed Letter'
+           END,
            thank_you_sent_by = ?,
            updated_at = datetime('now')
        WHERE id = ?`);
         let updated = 0;
+        const explicitMethod = (method || '').trim();
         this.db.exec('BEGIN TRANSACTION');
         try {
             for (const id of donationIds) {
-                const res = stmt.run(sentDate, method || 'Mail / Printed Letter', sentBy.trim(), id);
+                const res = stmt.run(sentDate, explicitMethod, explicitMethod, sentBy.trim(), id);
+                updated += Number(res.changes || 0);
+            }
+            this.db.exec('COMMIT');
+        }
+        catch (err) {
+            this.db.exec('ROLLBACK');
+            throw err;
+        }
+        return updated;
+    }
+    recordPersonalDeliveryPrint(donationIds) {
+        if (!donationIds.length)
+            return 0;
+        const stmt = this.db.prepare(`UPDATE donations
+       SET thank_you_method = 'Hand-Delivered',
+           updated_at = datetime('now')
+       WHERE id = ? AND personal_delivery = 1`);
+        let updated = 0;
+        this.db.exec('BEGIN TRANSACTION');
+        try {
+            for (const id of donationIds) {
+                const res = stmt.run(id);
                 updated += Number(res.changes || 0);
             }
             this.db.exec('COMMIT');
@@ -1574,12 +1630,21 @@ class DonorDatabase {
             list.push(dn);
             grouped.set(dn.donor_id, list);
         }
+        const codeRows = this.db
+            .prepare('SELECT code, donor_id FROM anonymous_donor_codes')
+            .all();
+        const codedDonorIds = new Set(codeRows.map((r) => Number(r.donor_id || 0)).filter((n) => n > 0));
+        const codedNames = new Set(codeRows.map((r) => String(r.code || '').trim().toLowerCase()).filter(Boolean));
         const statements = [];
         for (const [dId, donorDonations] of grouped.entries()) {
             const donor = this.getDonor(dId);
             if (!donor)
                 continue;
             const sorted = [...donorDonations].sort((a, b) => a.donation_date.localeCompare(b.donation_date));
+            const isCodedDonor = codedDonorIds.has(donor.id) ||
+                codedNames.has((donor.display_name || '').trim().toLowerCase()) ||
+                codedNames.has((donor.envelope_name || '').trim().toLowerCase());
+            const personalDelivery = sorted.some((dn) => Boolean(dn.personal_delivery)) || isCodedDonor;
             statements.push({
                 year,
                 donor,
@@ -1587,6 +1652,7 @@ class DonorDatabase {
                 totalAmount: sorted.reduce((acc, x) => acc + x.amount, 0),
                 totalTaxDeductible: sorted.reduce((acc, x) => acc + x.tax_deductible_amount, 0),
                 totalGoodsServicesValue: sorted.reduce((acc, x) => acc + x.goods_services_value, 0),
+                personal_delivery: personalDelivery,
             });
         }
         return statements.sort((a, b) => b.totalAmount - a.totalAmount);
@@ -2114,13 +2180,14 @@ class DonorDatabase {
         DELETE FROM grant_payments;
         DELETE FROM grant_applications;
         DELETE FROM grantors;
+        DELETE FROM anonymous_donor_codes;
         DELETE FROM donations;
         DELETE FROM donors;
         DELETE FROM funds;
         DELETE FROM community_contacts;
         DELETE FROM org_settings;
         DELETE FROM sqlite_sequence WHERE name IN (
-          'grant_payments', 'grant_applications', 'grantors', 'donations', 'donors', 'funds', 'community_contacts'
+          'grant_payments', 'grant_applications', 'grantors', 'anonymous_donor_codes', 'donations', 'donors', 'funds', 'community_contacts'
         );
       `);
             if (resetAdminPassphrase) {
@@ -2151,9 +2218,10 @@ class DonorDatabase {
         this.db.exec('BEGIN TRANSACTION');
         try {
             this.db.exec(`
+        DELETE FROM anonymous_donor_codes;
         DELETE FROM donations;
         DELETE FROM donors;
-        DELETE FROM sqlite_sequence WHERE name IN ('donations', 'donors');
+        DELETE FROM sqlite_sequence WHERE name IN ('anonymous_donor_codes', 'donations', 'donors');
         INSERT INTO org_settings (key, value) VALUES ('org_initialized', '1')
           ON CONFLICT(key) DO UPDATE SET value = '1';
       `);
@@ -2205,13 +2273,14 @@ class DonorDatabase {
       DELETE FROM grant_payments;
       DELETE FROM grant_applications;
       DELETE FROM grantors;
+      DELETE FROM anonymous_donor_codes;
       DELETE FROM donations;
       DELETE FROM donors;
       DELETE FROM funds;
       DELETE FROM community_contacts;
       DELETE FROM org_settings;
       DELETE FROM sqlite_sequence WHERE name IN (
-        'grant_payments', 'grant_applications', 'grantors', 'donations', 'donors', 'funds', 'community_contacts'
+        'grant_payments', 'grant_applications', 'grantors', 'anonymous_donor_codes', 'donations', 'donors', 'funds', 'community_contacts'
       );
       COMMIT;
     `);
@@ -2508,6 +2577,7 @@ class DonorDatabase {
             grants: this.listGrantApplications(),
             grantPayments: this.listGrantPayments(),
             communityContacts: this.listCommunityContacts({ status: 'All' }),
+            anonymousDonorCodes: this.listAnonymousDonorCodes(),
         };
         return JSON.stringify(payload, null, 2);
     }
@@ -2641,6 +2711,7 @@ class DonorDatabase {
                         in_kind_description: dn.in_kind_description || '',
                         tribute_type: dn.tribute_type || '',
                         tribute_name: dn.tribute_name || '',
+                        personal_delivery: Boolean(dn.personal_delivery),
                         thank_you_status: dn.thank_you_status || 'Pending',
                         thank_you_sent_date: dn.thank_you_sent_date || '',
                         thank_you_method: dn.thank_you_method || '',
@@ -2764,6 +2835,24 @@ class DonorDatabase {
                     communityContactsImported++;
                 }
             }
+            if (Array.isArray(parsed.anonymousDonorCodes)) {
+                for (const ac of parsed.anonymousDonorCodes) {
+                    const cleanCode = String(ac.code || '').trim();
+                    const cleanName = String(ac.donor_name || '').trim();
+                    if (!cleanCode || !cleanName)
+                        continue;
+                    const exists = this.db
+                        .prepare('SELECT id FROM anonymous_donor_codes WHERE LOWER(code) = LOWER(?)')
+                        .get(cleanCode);
+                    if (!exists?.id) {
+                        this.createAnonymousDonorCode({
+                            code: cleanCode,
+                            donor_name: cleanName,
+                            notes: ac.notes || '',
+                        });
+                    }
+                }
+            }
             this.db.exec('COMMIT');
         }
         catch (err) {
@@ -2790,6 +2879,168 @@ class DonorDatabase {
             funds: q('funds'),
             communityContacts: q('community_contacts'),
         };
+    }
+    // ==================== ANONYMOUS DONOR CODE MAPPINGS (ADMIN ONLY) ====================
+    ensureCodedAnonymousDonorRecord(code, existingDonorId) {
+        const cleanCode = code.trim();
+        if (existingDonorId) {
+            const curr = this.getDonor(existingDonorId);
+            if (curr) {
+                this.db
+                    .prepare(`UPDATE donors
+             SET first_name = ?, last_name = '', organization_name = '', envelope_name = ?, salutation = '',
+                 is_anonymous_default = 1, updated_at = datetime('now')
+             WHERE id = ?`)
+                    .run(cleanCode, cleanCode, existingDonorId);
+                return existingDonorId;
+            }
+        }
+        const match = this.db
+            .prepare(`SELECT id FROM donors
+         WHERE LOWER(TRIM(envelope_name)) = LOWER(?)
+            OR (LOWER(TRIM(first_name)) = LOWER(?) AND TRIM(last_name) = '' AND TRIM(organization_name) = '')
+            OR LOWER(TRIM(organization_name)) = LOWER(?)
+         LIMIT 1`)
+            .get(cleanCode, cleanCode, cleanCode);
+        if (match?.id) {
+            return Number(match.id);
+        }
+        const created = this.createDonor({
+            donor_type: 'Individual',
+            title: '',
+            first_name: cleanCode,
+            last_name: '',
+            organization_name: '',
+            envelope_name: cleanCode,
+            salutation: '',
+            email: '',
+            phone: '',
+            alt_phone: '',
+            preferred_contact: 'Do Not Contact',
+            address_line1: '',
+            address_line2: '',
+            city: '',
+            state: '',
+            postal_code: '',
+            country: 'USA',
+            opt_in_mail: false,
+            opt_in_email: false,
+            is_anonymous_default: true,
+            employer: '',
+            matching_gift_eligible: false,
+            donor_tier: 'Standard',
+            tags: 'Coded Anonymous',
+            status: 'Active',
+            notes: '',
+        });
+        return created.id;
+    }
+    mapAnonymousDonorCodeRow(row) {
+        return {
+            id: Number(row.id),
+            code: String(row.code || ''),
+            donor_name: String(row.donor_name || ''),
+            notes: String(row.notes || ''),
+            donor_id: row.donor_id !== null && row.donor_id !== undefined && Number(row.donor_id) > 0
+                ? Number(row.donor_id)
+                : null,
+            created_at: String(row.created_at || ''),
+            updated_at: String(row.updated_at || ''),
+            donation_count: Number(row.donation_count || 0),
+            total_donated: Number(row.total_donated || 0),
+        };
+    }
+    listAnonymousDonorCodes() {
+        const rows = this.db
+            .prepare(`SELECT
+           adc.id,
+           adc.code,
+           adc.donor_name,
+           adc.notes,
+           adc.donor_id,
+           adc.created_at,
+           adc.updated_at,
+           COUNT(dn.id) AS donation_count,
+           COALESCE(SUM(dn.amount), 0) AS total_donated
+         FROM anonymous_donor_codes adc
+         LEFT JOIN donations dn ON dn.donor_id = adc.donor_id
+         GROUP BY adc.id
+         ORDER BY adc.code COLLATE NOCASE ASC`)
+            .all();
+        return rows.map((r) => this.mapAnonymousDonorCodeRow(r));
+    }
+    getAnonymousDonorCode(id) {
+        const row = this.db
+            .prepare(`SELECT
+           adc.id,
+           adc.code,
+           adc.donor_name,
+           adc.notes,
+           adc.donor_id,
+           adc.created_at,
+           adc.updated_at,
+           COUNT(dn.id) AS donation_count,
+           COALESCE(SUM(dn.amount), 0) AS total_donated
+         FROM anonymous_donor_codes adc
+         LEFT JOIN donations dn ON dn.donor_id = adc.donor_id
+         WHERE adc.id = ?
+         GROUP BY adc.id`)
+            .get(id);
+        return row ? this.mapAnonymousDonorCodeRow(row) : null;
+    }
+    createAnonymousDonorCode(input) {
+        const code = (input.code || '').trim();
+        const donorName = (input.donor_name || '').trim();
+        const notes = (input.notes || '').trim();
+        if (!code) {
+            throw new Error('Special code is required.');
+        }
+        if (!donorName) {
+            throw new Error('Anonymous donor name is required.');
+        }
+        const dup = this.db
+            .prepare('SELECT id FROM anonymous_donor_codes WHERE LOWER(code) = LOWER(?)')
+            .get(code);
+        if (dup?.id) {
+            throw new Error(`Code "${code}" is already mapped to an anonymous donor.`);
+        }
+        const donorId = this.ensureCodedAnonymousDonorRecord(code);
+        const res = this.db
+            .prepare(`INSERT INTO anonymous_donor_codes (code, donor_name, notes, donor_id)
+         VALUES (?, ?, ?, ?)`)
+            .run(code, donorName, notes, donorId);
+        return this.getAnonymousDonorCode(Number(res.lastInsertRowid));
+    }
+    updateAnonymousDonorCode(id, input) {
+        const existing = this.getAnonymousDonorCode(id);
+        if (!existing) {
+            throw new Error(`Anonymous donor code #${id} not found.`);
+        }
+        const nextCode = input.code !== undefined ? input.code.trim() : existing.code;
+        const nextDonorName = input.donor_name !== undefined ? input.donor_name.trim() : existing.donor_name;
+        const nextNotes = input.notes !== undefined ? input.notes.trim() : existing.notes;
+        if (!nextCode) {
+            throw new Error('Special code is required.');
+        }
+        if (!nextDonorName) {
+            throw new Error('Anonymous donor name is required.');
+        }
+        const dup = this.db
+            .prepare('SELECT id FROM anonymous_donor_codes WHERE LOWER(code) = LOWER(?) AND id != ?')
+            .get(nextCode, id);
+        if (dup?.id) {
+            throw new Error(`Code "${nextCode}" is already mapped to another anonymous donor.`);
+        }
+        const donorId = this.ensureCodedAnonymousDonorRecord(nextCode, existing.donor_id);
+        this.db
+            .prepare(`UPDATE anonymous_donor_codes
+         SET code = ?, donor_name = ?, notes = ?, donor_id = ?, updated_at = datetime('now')
+         WHERE id = ?`)
+            .run(nextCode, nextDonorName, nextNotes, donorId, id);
+        return this.getAnonymousDonorCode(id);
+    }
+    deleteAnonymousDonorCode(id) {
+        this.db.prepare('DELETE FROM anonymous_donor_codes WHERE id = ?').run(id);
     }
     // ==================== USER ACCOUNTS, ROLE-BASED ACCESS & SESSIONS (SQLite) ====================
     static DEFAULT_NEW_USER_PASSWORD = 'password';

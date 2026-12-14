@@ -119,16 +119,19 @@ export function renderThankYouLetterBody(
   org: OrgSettings,
   donor?: Partial<Donor>
 ): string {
-  const salutation =
-    donation.donor_salutation ||
-    (donor ? computeSalutation(donor) : '') ||
-    donation.donor_display_name ||
-    'Friend';
-  const donorName =
-    donation.donor_envelope_name ||
-    (donor ? computeEnvelopeName(donor) : '') ||
-    donation.donor_display_name ||
-    'Valued Supporter';
+  const isPersonalDelivery = Boolean(donation.personal_delivery);
+  const salutation = isPersonalDelivery
+    ? ''
+    : donation.donor_salutation ||
+      (donor ? computeSalutation(donor) : '') ||
+      donation.donor_display_name ||
+      'Friend';
+  const donorName = isPersonalDelivery
+    ? ''
+    : donation.donor_envelope_name ||
+      (donor ? computeEnvelopeName(donor) : '') ||
+      donation.donor_display_name ||
+      'Valued Supporter';
   const fundName = donation.fund_name || 'General Operating Fund';
   const unvaluedInKind = isUnvaluedInKindDonation(donation);
   const inKindDesc = (donation.in_kind_description || '').trim();
@@ -168,11 +171,13 @@ export function renderThankYouLetterBody(
       ? `\n\nWe are honored to recognize this special gift made ${donation.tribute_type.toLowerCase()} ${donation.tribute_name}.`
       : '';
 
-  const template =
-    org.thank_you_template ||
-    `Dear {{salutation}},\n\nOn behalf of everyone at {{org_name}}, thank you sincerely for your generous contribution of {{amount}} received on {{donation_date}} in support of our {{fund_name}}.{{tribute_note}}\n\nYour partnership directly sustains our mission and makes a lasting, measurable impact in our community.\n\n{{tax_statement}}`;
+  const template = isPersonalDelivery
+    ? org.personal_delivery_thank_you_template ||
+      `On behalf of {{org_name}}, thank you sincerely for your generous gift of {{amount}} received on {{donation_date}} in support of our {{fund_name}}.{{tribute_note}}\n\nYour partnership directly sustains our mission and makes a lasting impact in our community.\n\n{{tax_statement}}`
+    : org.thank_you_template ||
+      `Dear {{salutation}},\n\nOn behalf of everyone at {{org_name}}, thank you sincerely for your generous contribution of {{amount}} received on {{donation_date}} in support of our {{fund_name}}.{{tribute_note}}\n\nYour partnership directly sustains our mission and makes a lasting, measurable impact in our community.\n\n{{tax_statement}}`;
 
-  return template
+  const rendered = template
     .replace(/\{\{salutation\}\}/g, salutation)
     .replace(/\{\{donor_name\}\}/g, donorName)
     .replace(/\{\{amount\}\}/g, amountStr)
@@ -187,6 +192,8 @@ export function renderThankYouLetterBody(
     .replace(/\{\{tax_statement\}\}/g, taxNote)
     .replace(/\{\{signatory_name\}\}/g, org.signatory_name || 'Executive Director')
     .replace(/\{\{signatory_title\}\}/g, org.signatory_title || '');
+
+  return isPersonalDelivery ? rendered.replace(/^Dear\s*,?\s*\n+/i, '') : rendered;
 }
 
 export function toCsvString(headers: string[], rows: Array<Array<string | number | boolean | null | undefined>>): string {

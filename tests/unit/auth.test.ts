@@ -324,6 +324,33 @@ describe('Express Auth, RBAC & Master Admin HTTP API', () => {
         .community_directory_title
     ).toBe('Chamber Members');
 
+    // Confidential anonymous donor codes are strictly restricted to Admins (403 for standard users)
+    expect(
+      (await fetch(`${baseUrl}/api/admin/anonymous-codes`, { headers: { Cookie: userCookie } }))
+        .status
+    ).toBe(403);
+
+    const createAnonRes = await fetch(`${baseUrl}/api/admin/anonymous-codes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({
+        code: 'VIP-ANON-1',
+        donor_name: 'Confidential Supporter',
+        notes: 'President delivery',
+      }),
+    });
+    expect(createAnonRes.status).toBe(200);
+    const listAnonRes = await fetch(`${baseUrl}/api/admin/anonymous-codes`, {
+      headers: { Cookie: adminCookie },
+    });
+    expect(listAnonRes.status).toBe(200);
+    const anonList = (await listAnonRes.json()) as Array<{ code: string; donor_name: string }>;
+    expect(anonList).toHaveLength(1);
+    expect(anonList[0]).toMatchObject({
+      code: 'VIP-ANON-1',
+      donor_name: 'Confidential Supporter',
+    });
+
     // 5b. Both standard users and admins can save their own per-user theme & sidebar preferences independently
     const userPrefRes = await fetch(`${baseUrl}/api/auth/preferences`, {
       method: 'PUT',

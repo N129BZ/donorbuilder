@@ -1048,7 +1048,11 @@ export const ReportsView: React.FC<{
               No donor contributions recorded for tax year {taxYear}.
             </div>
           ) : (
-            taxStatements.map((stmt, idx) => (
+            taxStatements.map((stmt, idx) => {
+              const isPersonalDelivery = Boolean(
+                stmt.personal_delivery || stmt.donations.some((dn) => dn.personal_delivery)
+              );
+              return (
               <div
                 key={stmt.donor.id}
                 className={`thank-you-letter-page bg-white rounded-xl border border-slate-300 px-8 shadow-xs max-w-3xl mx-auto ${idx < taxStatements.length - 1 ? 'print-page-break' : ''
@@ -1062,23 +1066,32 @@ export const ReportsView: React.FC<{
                   org={org}
                   year={stmt.year}
                   headerSubtitle={`${stmt.year} Annual Charitable Contribution Statement`}
+                  omitSignature={isPersonalDelivery}
                 >
                   <div
                     className="flex justify-between"
                     style={{ fontSize: `${org.tax_statement_body_font_size ?? 14}px` }}
                   >
-                    <div>
-                      <div className="font-bold text-slate-900">{stmt.donor.envelope_name}</div>
-                      {stmt.donor.address_line1 && <div>{stmt.donor.address_line1}</div>}
-                      {stmt.donor.address_line2 && <div>{stmt.donor.address_line2}</div>}
-                      {(stmt.donor.city || stmt.donor.state) && (
-                        <div>
-                          {[stmt.donor.city, stmt.donor.state, stmt.donor.postal_code]
-                            .filter(Boolean)
-                            .join(', ')}
-                        </div>
-                      )}
-                    </div>
+                    {isPersonalDelivery ? (
+                      <div
+                        data-testid="personal-delivery-blank-recipient"
+                        className="min-h-[4.5rem]"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <div>
+                        <div className="font-bold text-slate-900">{stmt.donor.envelope_name}</div>
+                        {stmt.donor.address_line1 && <div>{stmt.donor.address_line1}</div>}
+                        {stmt.donor.address_line2 && <div>{stmt.donor.address_line2}</div>}
+                        {(stmt.donor.city || stmt.donor.state) && (
+                          <div>
+                            {[stmt.donor.city, stmt.donor.state, stmt.donor.postal_code]
+                              .filter(Boolean)
+                              .join(', ')}
+                          </div>
+                        )}
+                      </div>
+                    )}
                     <div className="text-right text-[0.85em] text-slate-500">
                       <div>Statement Year: {stmt.year}</div>
                       <div>Total Gifts: {stmt.donations.length}</div>
@@ -1091,17 +1104,27 @@ export const ReportsView: React.FC<{
                     const taxNote = (org.tax_statement_boilerplate || '')
                       .replace(/\{\{org_name\}\}/g, orgName)
                       .replace(/\{\{ein\}\}/g, einStr);
-                    const rawBody =
-                      org.tax_statement_body_template ??
-                      'Dear {{salutation}}, thank you for your generous support of {{org_name}} during {{year}}. Below is your official itemized annual contribution record for tax filing purposes.\n\n{{donations_table}}';
-                    const replaceBodyTokens = (text: string) =>
-                      text
-                        .replace(/\{\{salutation\}\}/g, stmt.donor.salutation || 'Friend')
-                        .replace(/\{\{donor_name\}\}/g, stmt.donor.envelope_name || 'Valued Supporter')
+                    const rawBody = isPersonalDelivery
+                      ? org.personal_delivery_tax_statement_body_template ??
+                        'Thank you for your generous support of {{org_name}} during {{year}}. Below is your official itemized annual contribution record for tax filing purposes.\n\n{{donations_table}}'
+                      : org.tax_statement_body_template ??
+                        'Dear {{salutation}}, thank you for your generous support of {{org_name}} during {{year}}. Below is your official itemized annual contribution record for tax filing purposes.\n\n{{donations_table}}';
+                    const replaceBodyTokens = (text: string) => {
+                      const out = text
+                        .replace(
+                          /\{\{salutation\}\}/g,
+                          isPersonalDelivery ? '' : stmt.donor.salutation || 'Friend'
+                        )
+                        .replace(
+                          /\{\{donor_name\}\}/g,
+                          isPersonalDelivery ? '' : stmt.donor.envelope_name || 'Valued Supporter'
+                        )
                         .replace(/\{\{org_name\}\}/g, orgName)
                         .replace(/\{\{year\}\}/g, String(stmt.year))
                         .replace(/\{\{ein\}\}/g, einStr)
                         .replace(/\{\{tax_statement\}\}/g, taxNote);
+                      return isPersonalDelivery ? out.replace(/^Dear\s*,?\s*/i, '') : out;
+                    };
 
                     const donationsTableEl = (
                       <table
@@ -1218,7 +1241,8 @@ export const ReportsView: React.FC<{
                   })()}
                 </LetterDocumentLayout>
               </div>
-            ))
+              );
+            })
           )}
         </div>
       )}

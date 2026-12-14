@@ -1,6 +1,8 @@
 import type {
   AdminStatus,
   AnnualTaxStatement,
+  AnonymousDonorCode,
+  AnonymousDonorCodeInput,
   AppUser,
   CommunityContact,
   CommunityContactInput,
@@ -133,6 +135,14 @@ export interface DonorApi {
     counts: AppInfo['counts'];
   }>;
 
+  listAnonymousDonorCodes(): Promise<AnonymousDonorCode[]>;
+  createAnonymousDonorCode(input: AnonymousDonorCodeInput): Promise<AnonymousDonorCode>;
+  updateAnonymousDonorCode(
+    id: number,
+    input: Partial<AnonymousDonorCodeInput>
+  ): Promise<AnonymousDonorCode>;
+  deleteAnonymousDonorCode(id: number): Promise<{ ok: boolean }>;
+
   getOrgSettings(): Promise<OrgSettings>;
   updateOrgSettings(settings: Partial<OrgSettings>): Promise<OrgSettings>;
   initializeNewOrganization(
@@ -176,6 +186,7 @@ export interface DonorApi {
     method: ThankYouMethod,
     sentBy: string
   ): Promise<number>;
+  recordPersonalDeliveryPrint(donationIds: number[]): Promise<number>;
 
   listGrantors(filters?: {
     search?: string;
@@ -648,6 +659,33 @@ class HttpDonorApi implements DonorApi {
     });
   }
 
+  listAnonymousDonorCodes(): Promise<AnonymousDonorCode[]> {
+    return requestJson('/api/admin/anonymous-codes');
+  }
+
+  createAnonymousDonorCode(input: AnonymousDonorCodeInput): Promise<AnonymousDonorCode> {
+    return requestJson('/api/admin/anonymous-codes', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  }
+
+  updateAnonymousDonorCode(
+    id: number,
+    input: Partial<AnonymousDonorCodeInput>
+  ): Promise<AnonymousDonorCode> {
+    return requestJson(`/api/admin/anonymous-codes/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    });
+  }
+
+  deleteAnonymousDonorCode(id: number): Promise<{ ok: boolean }> {
+    return requestJson(`/api/admin/anonymous-codes/${id}`, {
+      method: 'DELETE',
+    });
+  }
+
   getOrgSettings(): Promise<OrgSettings> {
     return requestJson('/api/org');
   }
@@ -749,6 +787,17 @@ class HttpDonorApi implements DonorApi {
       method: 'POST',
       body: JSON.stringify({ donationIds, sentDate, method, sentBy }),
     });
+    return res.count;
+  }
+
+  async recordPersonalDeliveryPrint(donationIds: number[]): Promise<number> {
+    const res = await requestJson<{ count: number }>(
+      '/api/donations/personal-delivery-printed',
+      {
+        method: 'POST',
+        body: JSON.stringify({ donationIds }),
+      }
+    );
     return res.count;
   }
 

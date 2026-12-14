@@ -11,8 +11,9 @@ export const LetterDocumentLayout: React.FC<{
   org: OrgSettings;
   year: string | number;
   headerSubtitle?: string;
+  omitSignature?: boolean;
   children: React.ReactNode;
-}> = ({ org, year, headerSubtitle, children }) => {
+}> = ({ org, year, headerSubtitle, omitSignature = false, children }) => {
   const [imgError, setImgError] = useState(false);
 
   useEffect(() => {
@@ -63,10 +64,16 @@ export const LetterDocumentLayout: React.FC<{
     org.signatory_name ||
     'Executive Director'
   ).trim();
-  const showSig = Boolean(org.thank_you_signature_enabled && sigText);
+  const showSig = Boolean(!omitSignature && org.thank_you_signature_enabled && sigText);
   const sigToken = '{{signature}}';
   const sigIdx = rawFooter.indexOf(sigToken);
-  const sigBlock = showSig ? (
+  const sigBlock = omitSignature ? (
+    <div
+      data-testid="personal-delivery-blank-signature"
+      className="h-10"
+      aria-hidden="true"
+    />
+  ) : showSig ? (
     <div
       data-testid="thank-you-script-signature"
       style={{

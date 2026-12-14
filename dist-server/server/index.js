@@ -248,6 +248,41 @@ app.post('/api/admin/verify-passphrase', (req, res) => {
     const ok = db.verifyAdminPassphrase(String(req.body?.passphrase || ''), admin.username);
     res.json({ ok });
 });
+// Admin-only Anonymous Donor Code Mappings
+app.get('/api/admin/anonymous-codes', (req, res) => {
+    if (!requireAdminUser(req, res))
+        return;
+    res.json(db.listAnonymousDonorCodes());
+});
+app.post('/api/admin/anonymous-codes', (req, res) => {
+    if (!requireAdminUser(req, res))
+        return;
+    const created = db.createAnonymousDonorCode({
+        code: String(req.body?.code || ''),
+        donor_name: String(req.body?.donor_name || ''),
+        notes: req.body?.notes !== undefined ? String(req.body.notes) : '',
+    });
+    broadcastDbChanged();
+    res.json(created);
+});
+app.put('/api/admin/anonymous-codes/:id', (req, res) => {
+    if (!requireAdminUser(req, res))
+        return;
+    const updated = db.updateAnonymousDonorCode(Number(req.params.id), {
+        code: req.body?.code !== undefined ? String(req.body.code) : undefined,
+        donor_name: req.body?.donor_name !== undefined ? String(req.body.donor_name) : undefined,
+        notes: req.body?.notes !== undefined ? String(req.body.notes) : undefined,
+    });
+    broadcastDbChanged();
+    res.json(updated);
+});
+app.delete('/api/admin/anonymous-codes/:id', (req, res) => {
+    if (!requireAdminUser(req, res))
+        return;
+    db.deleteAnonymousDonorCode(Number(req.params.id));
+    broadcastDbChanged();
+    res.json({ ok: true });
+});
 app.post('/api/admin/change-passphrase', (req, res) => {
     if (!requireAdminUser(req, res))
         return;
@@ -557,8 +592,15 @@ app.delete('/api/donations/:id', (req, res) => {
     res.json({ ok: true });
 });
 app.post('/api/donations/mark-thank-you-sent', (req, res) => {
-    const count = db.markThankYouSent(Array.isArray(req.body?.donationIds) ? req.body.donationIds : [], String(req.body?.sentDate || ''), req.body?.method || 'Mail / Printed Letter', String(req.body?.sentBy || ''));
+    const count = db.markThankYouSent(Array.isArray(req.body?.donationIds) ? req.body.donationIds : [], String(req.body?.sentDate || ''), (req.body?.method ?? ''), String(req.body?.sentBy || ''));
     broadcastDbChanged();
+    res.json({ count });
+});
+app.post('/api/donations/personal-delivery-printed', (req, res) => {
+    const count = db.recordPersonalDeliveryPrint(Array.isArray(req.body?.donationIds) ? req.body.donationIds.map(Number) : []);
+    if (count > 0) {
+        broadcastDbChanged();
+    }
     res.json({ count });
 });
 // Grantors

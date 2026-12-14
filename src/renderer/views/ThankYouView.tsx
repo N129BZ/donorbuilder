@@ -39,11 +39,22 @@ export const ThankYouView: React.FC<{
     method: ThankYouMethod,
     sentBy: string
   ) => Promise<void>;
+  onRecordPersonalDeliveryPrint?: (ids: number[]) => Promise<void>;
   onExportPdf: (filename: string) => Promise<void>;
   onPrint: () => Promise<void>;
   onEditDonation?: (donation: Donation) => void;
   onDeleteDonation?: (id: number) => Promise<void>;
-}> = ({ donations, org, onUpdateOrg, onMarkSent, onExportPdf, onPrint, onEditDonation, onDeleteDonation }) => {
+}> = ({
+  donations,
+  org,
+  onUpdateOrg,
+  onMarkSent,
+  onRecordPersonalDeliveryPrint,
+  onExportPdf,
+  onPrint,
+  onEditDonation,
+  onDeleteDonation,
+}) => {
   const [filterMode, setFilterMode] = useState<'Pending' | 'Sent' | 'All'>('Pending');
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [deleteTarget, setDeleteTarget] = useState<Donation | null>(null);
@@ -237,7 +248,15 @@ export const ThankYouView: React.FC<{
           <button
             type="button"
             disabled={selectedDonations.length === 0}
-            onClick={onPrint}
+            onClick={async () => {
+              const personalIds = selectedDonations
+                .filter((d) => d.personal_delivery)
+                .map((d) => d.id);
+              await onPrint();
+              if (personalIds.length > 0) {
+                await onRecordPersonalDeliveryPrint?.(personalIds);
+              }
+            }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-40"
           >
             <Printer className="w-4 h-4" />
@@ -246,7 +265,15 @@ export const ThankYouView: React.FC<{
           <button
             type="button"
             disabled={selectedDonations.length === 0}
-            onClick={() => onExportPdf(`ThankYou-Letters-Batch-${todayIso()}.pdf`)}
+            onClick={async () => {
+              const personalIds = selectedDonations
+                .filter((d) => d.personal_delivery)
+                .map((d) => d.id);
+              await onExportPdf(`ThankYou-Letters-Batch-${todayIso()}.pdf`);
+              if (personalIds.length > 0) {
+                await onRecordPersonalDeliveryPrint?.(personalIds);
+              }
+            }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-40"
           >
             <FileDown className="w-4 h-4" />
@@ -338,7 +365,7 @@ export const ThankYouView: React.FC<{
                 await onMarkSent(
                   Array.from(selectedIds),
                   sentDate || todayIso(),
-                  method || 'Mail / Printed Letter',
+                  method,
                   sentBy.trim() || org.signatory_name || ''
                 );
                 setSelectedIds(new Set());
@@ -487,10 +514,17 @@ export const ThankYouView: React.FC<{
                         )}
                       </td>
                       <td className="px-3 py-2.5">
-                        <ThankYouBadge
-                          status={d.thank_you_status}
-                          sentDate={d.thank_you_sent_date}
-                        />
+                        <div className="flex flex-wrap items-center gap-1">
+                          <ThankYouBadge
+                            status={d.thank_you_status}
+                            sentDate={d.thank_you_sent_date}
+                          />
+                          {d.personal_delivery && (
+                            <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-900 border border-amber-200">
+                              Personal Delivery
+                            </span>
+                          )}
+                        </div>
                         {(d.thank_you_method || d.thank_you_sent_by) && (
                           <div className="text-[10px] text-slate-500 mt-0.5">
                             {[

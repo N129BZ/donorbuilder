@@ -128,9 +128,11 @@ export interface OrgSettings {
   signatory_name: string;
   signatory_title: string;
   thank_you_template: string;
+  personal_delivery_thank_you_template?: string;
   tax_statement_boilerplate: string;
   document_header_template?: string;
   tax_statement_body_template?: string;
+  personal_delivery_tax_statement_body_template?: string;
   tax_statement_footer_template?: string;
   tax_statement_table_font_size?: number;
   tax_statement_table_header_font_size?: number;
@@ -247,6 +249,7 @@ export interface Donation {
   in_kind_description: string;
   tribute_type: '' | 'In Honor Of' | 'In Memory Of';
   tribute_name: string;
+  personal_delivery?: boolean;
   thank_you_status: ThankYouStatus;
   thank_you_sent_date: string;
   thank_you_method: ThankYouMethod;
@@ -477,6 +480,25 @@ export interface AnnualTaxStatement {
   totalAmount: number;
   totalTaxDeductible: number;
   totalGoodsServicesValue: number;
+  personal_delivery?: boolean;
+}
+
+export interface AnonymousDonorCode {
+  id: number;
+  code: string;
+  donor_name: string;
+  notes: string;
+  donor_id: number | null;
+  created_at: string;
+  updated_at: string;
+  donation_count?: number;
+  total_donated?: number;
+}
+
+export interface AnonymousDonorCodeInput {
+  code: string;
+  donor_name: string;
+  notes?: string;
 }
 
 export interface MailingRecipient {

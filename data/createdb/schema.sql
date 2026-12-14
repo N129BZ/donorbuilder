@@ -125,6 +125,7 @@ CREATE TABLE IF NOT EXISTS donations (
   in_kind_description TEXT NOT NULL DEFAULT '',
   tribute_type TEXT NOT NULL DEFAULT '',
   tribute_name TEXT NOT NULL DEFAULT '',
+  personal_delivery INTEGER NOT NULL DEFAULT 0 CHECK (personal_delivery IN (0, 1)),
   thank_you_status TEXT NOT NULL DEFAULT 'Pending',
   thank_you_sent_date TEXT NOT NULL DEFAULT '',
   thank_you_method TEXT NOT NULL DEFAULT '',
@@ -240,6 +241,19 @@ CREATE TABLE IF NOT EXISTS community_contacts (
 );
 
 -- ----------------------------------------------------------------------------
+-- 12. Confidential Anonymous Donor Code Mappings (Admin Only)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS anonymous_donor_codes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  donor_name TEXT NOT NULL,
+  notes TEXT NOT NULL DEFAULT '',
+  donor_id INTEGER REFERENCES donors(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- ----------------------------------------------------------------------------
 -- Indexes
 -- ----------------------------------------------------------------------------
 CREATE INDEX IF NOT EXISTS idx_donations_donor_id ON donations(donor_id);
@@ -272,9 +286,11 @@ INSERT OR IGNORE INTO org_settings (key, value) VALUES
   ('signatory_name', ''),
   ('signatory_title', ''),
   ('thank_you_template', 'Dear {{salutation}},' || char(10) || char(10) || 'On behalf of {{org_name}}, thank you sincerely for your generous gift of {{amount}} received on {{donation_date}} in support of our {{fund_name}}.{{tribute_note}}' || char(10) || char(10) || 'Your partnership directly sustains our mission and makes a lasting impact in our community.' || char(10) || char(10) || '{{tax_statement}}'),
+  ('personal_delivery_thank_you_template', 'On behalf of {{org_name}}, thank you sincerely for your generous gift of {{amount}} received on {{donation_date}} in support of our {{fund_name}}.{{tribute_note}}' || char(10) || char(10) || 'Your partnership directly sustains our mission and makes a lasting impact in our community.' || char(10) || char(10) || '{{tax_statement}}'),
   ('tax_statement_boilerplate', 'No goods or services were provided in exchange for this contribution. {{org_name}} is a registered 501(c)(3) tax-exempt non-profit organization (EIN: {{ein}}). Please retain this letter for your tax records.'),
   ('document_header_template', '{{address_line1}}' || char(10) || '{{city_state_zip}}' || char(10) || '{{phone}}' || char(10) || 'EIN: {{ein}}'),
   ('tax_statement_body_template', 'Dear {{salutation}}, thank you for your generous support of {{org_name}} during {{year}}. Below is your official itemized annual contribution record for tax filing purposes.' || char(10) || char(10) || '{{donations_table}}'),
+  ('personal_delivery_tax_statement_body_template', 'Thank you for your generous support of {{org_name}} during {{year}}. Below is your official itemized annual contribution record for tax filing purposes.' || char(10) || char(10) || '{{donations_table}}'),
   ('tax_statement_footer_template', 'With sincere thanks for your support in {{year}},' || char(10) || char(10) || '{{signature}}' || char(10) || '{{signatory_name}}' || char(10) || '{{signatory_title}}' || char(10) || '{{org_name}}'),
   ('tax_statement_table_font_size', '10'),
   ('tax_statement_table_header_font_size', '10'),

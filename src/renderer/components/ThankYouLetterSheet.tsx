@@ -15,26 +15,35 @@ export const ThankYouLetterSheet: React.FC<{
 }> = ({ donation, org, letterDate }) => {
   const sym = org.currency_symbol || '$';
   const letterYear = (letterDate || donation.donation_date || '').slice(0, 4) || new Date().getFullYear();
+  const isPersonalDelivery = Boolean(donation.personal_delivery);
   const bodyText = renderThankYouLetterBody(donation, org).replace(/\{\{signature\}\}\n?/g, '');
 
   return (
-    <LetterDocumentLayout org={org} year={letterYear}>
+    <LetterDocumentLayout org={org} year={letterYear} omitSignature={isPersonalDelivery}>
       <div
         className="flex justify-between"
         style={{ fontSize: `${org.thank_you_body_font_size ?? 14}px` }}
       >
-        <div className="space-y-0.5">
-          <div className="font-semibold">{donation.donor_envelope_name}</div>
-          {donation.donor_address_line1 && <div>{donation.donor_address_line1}</div>}
-          {donation.donor_address_line2 && <div>{donation.donor_address_line2}</div>}
-          {(donation.donor_city || donation.donor_state) && (
-            <div>
-              {[donation.donor_city, donation.donor_state, donation.donor_postal_code]
-                .filter(Boolean)
-                .join(', ')}
-            </div>
-          )}
-        </div>
+        {isPersonalDelivery ? (
+          <div
+            data-testid="personal-delivery-blank-recipient"
+            className="min-h-[4.5rem]"
+            aria-hidden="true"
+          />
+        ) : (
+          <div className="space-y-0.5">
+            <div className="font-semibold">{donation.donor_envelope_name}</div>
+            {donation.donor_address_line1 && <div>{donation.donor_address_line1}</div>}
+            {donation.donor_address_line2 && <div>{donation.donor_address_line2}</div>}
+            {(donation.donor_city || donation.donor_state) && (
+              <div>
+                {[donation.donor_city, donation.donor_state, donation.donor_postal_code]
+                  .filter(Boolean)
+                  .join(', ')}
+              </div>
+            )}
+          </div>
+        )}
         <div className="text-right text-[0.85em] text-slate-600">
           <div>Date: {formatDateDisplay(letterDate)}</div>
           <div className="font-mono mt-0.5">Receipt #: {donation.receipt_number}</div>
