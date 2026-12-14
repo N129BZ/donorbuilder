@@ -66,6 +66,68 @@ describe('SQLite User Authentication, Sessions & Master Admin Rules', () => {
     db.deleteUser('staff1');
     expect(db.listUsers()).toHaveLength(1);
   });
+
+  it('persists independent per-user color_mode, sidebar_theme, and table_header_theme preferences', () => {
+    const alice = db.createUser({
+      username: 'alice',
+      display_name: 'Alice',
+      password: 'alice-pass',
+      role: 'user',
+    });
+    const bob = db.createUser({
+      username: 'bob',
+      display_name: 'Bob',
+      password: 'bob-pass',
+      role: 'user',
+    });
+
+    // Verify clean defaults
+    expect(alice.color_mode).toBe('light');
+    expect(alice.sidebar_theme).toBe('slate-dark');
+    expect(alice.table_header_theme).toBe('emerald');
+
+    // Update Alice's personal theme selections
+    const updatedAlice = db.updateUserPreferences('alice', {
+      color_mode: 'dark',
+      sidebar_theme: 'navy',
+      table_header_theme: 'burgundy',
+    });
+    expect(updatedAlice.color_mode).toBe('dark');
+    expect(updatedAlice.sidebar_theme).toBe('navy');
+    expect(updatedAlice.table_header_theme).toBe('burgundy');
+
+    // Update Bob's personal theme selections independently
+    const updatedBob = db.updateUserPreferences('bob', {
+      color_mode: 'light',
+      sidebar_theme: 'sand-light',
+      table_header_theme: 'teal',
+    });
+    expect(updatedBob.color_mode).toBe('light');
+    expect(updatedBob.sidebar_theme).toBe('sand-light');
+    expect(updatedBob.table_header_theme).toBe('teal');
+
+    // Re-authenticating and checking sessions returns each user's isolated preferences
+    const aliceSession = db.createSession('alice');
+    const bobSession = db.createSession('bob');
+    expect(db.getSessionUser(aliceSession.token)).toMatchObject({
+      username: 'alice',
+      color_mode: 'dark',
+      sidebar_theme: 'navy',
+      table_header_theme: 'burgundy',
+    });
+    expect(db.getSessionUser(bobSession.token)).toMatchObject({
+      username: 'bob',
+      color_mode: 'light',
+      sidebar_theme: 'sand-light',
+      table_header_theme: 'teal',
+    });
+    expect(db.getUserByUsername('admin')).toMatchObject({
+      username: 'admin',
+      color_mode: 'light',
+      sidebar_theme: 'slate-dark',
+      table_header_theme: 'emerald',
+    });
+  });
 });
 
 describe('Express Auth, RBAC & Master Admin HTTP API', () => {
@@ -242,6 +304,58 @@ describe('Express Auth, RBAC & Master Admin HTTP API', () => {
     expect(
       (await fetch(`${baseUrl}/api/export/json`, { headers: { Cookie: userCookie } })).status
     ).toBe(403);
+
+    // 5b. Both standard users and admins can save their own per-user theme & sidebar preferences independently
+    const userPrefRes = await fetch(`${baseUrl}/api/auth/preferences`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: userCookie },
+      body: JSON.stringify({
+        color_mode: 'dark',
+        sidebar_theme: 'emerald-dark',
+        table_header_theme: 'indigo',
+      }),
+    });
+    expect(userPrefRes.status).toBe(200);
+    const userPrefPayload = (await userPrefRes.json()) as {
+      user: { color_mode?: string; sidebar_theme?: string; table_header_theme?: string };
+    };
+    expect(userPrefPayload.user).toMatchObject({
+      color_mode: 'dark',
+      sidebar_theme: 'emerald-dark',
+      table_header_theme: 'indigo',
+    });
+
+    const adminPrefRes = await fetch(`${baseUrl}/api/auth/preferences`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({
+        color_mode: 'light',
+        sidebar_theme: 'slate-light',
+        table_header_theme: 'navy',
+      }),
+    });
+    expect(adminPrefRes.status).toBe(200);
+
+    // Confirm /api/auth/current-user returns each user's distinct preferences
+    const assistantMe = (await (
+      await fetch(`${baseUrl}/api/auth/current-user`, { headers: { Cookie: userCookie } })
+    ).json()) as { user: Record<string, unknown> };
+    expect(assistantMe.user).toMatchObject({
+      username: 'assistant',
+      color_mode: 'dark',
+      sidebar_theme: 'emerald-dark',
+      table_header_theme: 'indigo',
+    });
+
+    const adminMe = (await (
+      await fetch(`${baseUrl}/api/auth/current-user`, { headers: { Cookie: adminCookie } })
+    ).json()) as { user: Record<string, unknown> };
+    expect(adminMe.user).toMatchObject({
+      username: 'admin',
+      color_mode: 'light',
+      sidebar_theme: 'slate-light',
+      table_header_theme: 'navy',
+    });
 
     // 6. Logout invalidates the session cookie
     await fetch(`${baseUrl}/api/auth/logout`, {
