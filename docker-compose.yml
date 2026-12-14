@@ -4,7 +4,7 @@ services:
       context: .
       dockerfile: Dockerfile
     image: ghcr.io/n129bz/donorbuilder-web:latest
-    container_name: donorbuilder-web
+    container_name: donorbuilder
     restart: unless-stopped
     ports:
       - "80:3000"
