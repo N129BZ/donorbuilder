@@ -13,6 +13,7 @@ import {
   X,
   ChevronUp,
   ChevronDown,
+  CopyCheck,
 } from 'lucide-react';
 import type {
   Donation,
@@ -928,6 +929,8 @@ export const DonationsView: React.FC<{
     }
   }, [initialEditingDonation, onClearInitialEditingDonation]);
   const [deleteTarget, setDeleteTarget] = useState<Donation | null>(null);
+  const [duplicatesFirst, setDuplicatesFirst] = useState(false);
+  const tableScrollRef = React.useRef<HTMLDivElement | null>(null);
   type DonationSortKey = 'date' | 'donor' | 'fund' | 'method' | 'amount' | 'thank_you';
   const [sortKey, setSortKey] = useState<DonationSortKey>('date');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
@@ -972,7 +975,75 @@ export const DonationsView: React.FC<{
   const totalAmount = filtered.reduce((acc, d) => acc + d.amount, 0);
   const pendingCount = filtered.filter((d) => d.thank_you_status === 'Pending').length;
 
+  // Identify exact duplicate donations (matching Donor, Date, Exact Amount, Fund, Payment Method, and In-Kind item)
+  const { duplicateIds, duplicateGroupOrder } = React.useMemo(() => {
+    const groups = new Map<string, Donation[]>();
+    for (const dn of filtered) {
+      const donorKey =
+        (dn.donor_display_name || '').trim().toLowerCase() || `id:${dn.donor_id}`;
+      const amountCents = Math.round(Number(dn.amount || 0) * 100);
+      const fundKey = String(dn.fund_id ?? '');
+      const methodKey = (dn.payment_method || '').trim().toLowerCase();
+      const inKindKey = isUnvaluedInKindDonation(dn)
+        ? (dn.in_kind_description || '').trim().toLowerCase()
+        : '';
+      const key = `${donorKey}|${dn.donation_date}|${amountCents}|${fundKey}|${methodKey}|${inKindKey}`;
+      const bucket = groups.get(key);
+      if (bucket) {
+        bucket.push(dn);
+      } else {
+        groups.set(key, [dn]);
+      }
+    }
+
+    const dupIds = new Set<number>();
+    const dupGroups: Array<{ key: string; latestDate: string; donorName: string; amount: number; items: Donation[] }> = [];
+    for (const [key, list] of groups.entries()) {
+      if (list.length > 1) {
+        for (const item of list) {
+          dupIds.add(item.id);
+        }
+        dupGroups.push({
+          key,
+          latestDate: list[0].donation_date || '',
+          donorName: list[0].donor_display_name || '',
+          amount: list[0].amount || 0,
+          items: list,
+        });
+      }
+    }
+
+    dupGroups.sort(
+      (a, b) =>
+        b.latestDate.localeCompare(a.latestDate) ||
+        a.donorName.localeCompare(b.donorName) ||
+        b.amount - a.amount
+    );
+
+    const orderMap = new Map<number, number>();
+    let rank = 0;
+    for (const grp of dupGroups) {
+      const orderedItems = [...grp.items].sort((a, b) => a.id - b.id);
+      for (const item of orderedItems) {
+        orderMap.set(item.id, rank++);
+      }
+    }
+
+    return { duplicateIds: dupIds, duplicateGroupOrder: orderMap };
+  }, [filtered]);
+
   const sorted = [...filtered].sort((a, b) => {
+    if (duplicatesFirst) {
+      const aDup = duplicateIds.has(a.id);
+      const bDup = duplicateIds.has(b.id);
+      if (aDup !== bDup) {
+        return aDup ? -1 : 1;
+      }
+      if (aDup && bDup) {
+        return (duplicateGroupOrder.get(a.id) ?? 0) - (duplicateGroupOrder.get(b.id) ?? 0);
+      }
+    }
+
     let cmp = 0;
     if (sortKey === 'date') {
       cmp = (a.donation_date || '').localeCompare(b.donation_date || '') || a.id - b.id;
@@ -1079,26 +1150,60 @@ export const DonationsView: React.FC<{
             Pending Thank-You Letters: <strong className="text-amber-300">{pendingCount}</strong>
           </span>
         </div>
-        {(search || fundFilter !== 'All' || tyFilter !== 'All' || startDate || endDate) && (
+        <div className="flex flex-wrap items-center gap-3 ml-auto">
+          {(search || fundFilter !== 'All' || tyFilter !== 'All' || startDate || endDate) && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setFundFilter('All');
+                setTyFilter('All');
+                setStartDate('');
+                setEndDate('');
+              }}
+              className="text-emerald-300 hover:underline font-medium"
+            >
+              Reset Filters
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
-              setSearch('');
-              setFundFilter('All');
-              setTyFilter('All');
-              setStartDate('');
-              setEndDate('');
+              const next = !duplicatesFirst;
+              setDuplicatesFirst(next);
+              if (next) {
+                tableScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+              }
             }}
-            className="text-emerald-300 hover:underline font-medium"
+            title={
+              duplicatesFirst
+                ? 'Click to return to normal sort order'
+                : 'Search for exact duplicate donations and group them at the top of the table'
+            }
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
+              duplicatesFirst
+                ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 border-amber-300 shadow-xs'
+                : 'bg-emerald-800/90 hover:bg-emerald-700 text-white border-emerald-600/80'
+            }`}
           >
-            Reset Filters
+            <CopyCheck className="w-3.5 h-3.5" />
+            {duplicatesFirst ? (
+              <>
+                {duplicateIds.size > 0
+                  ? `Duplicates at Top (${duplicateIds.size})`
+                  : 'No Exact Duplicates Found'}
+                <X className="w-3.5 h-3.5 ml-0.5" />
+              </>
+            ) : (
+              'Find Exact Duplicates'
+            )}
           </button>
-        )}
+        </div>
       </div>
 
       {/* Table */}
       <div className="no-print bg-white rounded-xl border border-slate-200 shadow-xs flex-1 min-h-[22rem] lg:min-h-0 flex flex-col overflow-hidden">
-        <div className="flex-1 overflow-auto">
+        <div ref={tableScrollRef} className="flex-1 overflow-auto">
           <table className="w-full text-left text-sm">
             <thead className={getTableHeaderClass(org.table_header_theme, true)}>
               <tr>
@@ -1173,11 +1278,27 @@ export const DonationsView: React.FC<{
                   </td>
                 </tr>
               ) : (
-                sorted.map((dn) => (
-                  <tr key={dn.id} className="hover:bg-slate-50/80 transition">
+                sorted.map((dn) => {
+                  const isDupHighlighted = duplicatesFirst && duplicateIds.has(dn.id);
+                  return (
+                  <tr
+                    key={dn.id}
+                    className={`transition ${
+                      isDupHighlighted
+                        ? 'bg-amber-50 hover:bg-amber-100/70'
+                        : 'hover:bg-slate-50/80'
+                    }`}
+                  >
                     <td className="px-4 py-3 whitespace-nowrap">
-                      <div className="font-medium text-slate-900 text-xs">
-                        {formatDateDisplay(dn.donation_date)}
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-medium text-slate-900 text-xs">
+                          {formatDateDisplay(dn.donation_date)}
+                        </span>
+                        {isDupHighlighted && (
+                          <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-100 text-amber-900 border border-amber-300">
+                            Duplicate
+                          </span>
+                        )}
                       </div>
                       <div className="font-mono text-[11px] text-slate-400">
                         {dn.receipt_number}
@@ -1297,7 +1418,8 @@ export const DonationsView: React.FC<{
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
