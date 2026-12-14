@@ -143,6 +143,10 @@ export const AdminConsoleView: React.FC<{
     const [smtpBusy, setSmtpBusy] = useState(false);
     const [testEmailTo, setTestEmailTo] = useState('');
     const [testEmailBusy, setTestEmailBusy] = useState(false);
+    const [smtpFeedback, setSmtpFeedback] = useState<{
+      type: 'success' | 'error';
+      message: string;
+    } | null>(null);
 
     const applySmtpToForm = (cfg: SmtpSettings) => {
       setSmtpEnabled(cfg.enabled);
@@ -1093,10 +1097,21 @@ export const AdminConsoleView: React.FC<{
               Google Workspace for Nonprofits Quick Setup:
             </div>
             <div>
-              1. Create or pick a mailbox (e.g.{' '}
+              1. Sign in to your Google Workspace sender mailbox (e.g.{' '}
+              <code className="font-mono font-semibold text-slate-800">admin@yourdomain.org</code>{' '}
+              or{' '}
               <code className="font-mono font-semibold text-slate-800">noreply@yourdomain.org</code>
-              ), turn on <strong>2-Step Verification</strong>, and generate a 16-character{' '}
-              <strong>App Password</strong> under <em>Google Account &rarr; Security &rarr; App passwords</em>.
+              ), ensure <strong>2-Step Verification</strong> is turned on, and open{' '}
+              <a
+                href="https://myaccount.google.com/apppasswords"
+                target="_blank"
+                rel="noreferrer"
+                className="font-semibold text-emerald-700 underline hover:text-emerald-800"
+              >
+                myaccount.google.com/apppasswords
+              </a>{' '}
+              to generate a 16-character <strong>App Password</strong> (regular Google login
+              passwords are blocked by Gmail SMTP).
             </div>
             <div>
               2. Click <strong>Google Workspace App Password Preset</strong> above, enter that email as both <strong>SMTP Username</strong> and <strong>From Email Address</strong>, paste the 16-character App Password, save, and click <strong>Send Test Email</strong>.
@@ -1332,10 +1347,15 @@ export const AdminConsoleView: React.FC<{
                   disabled={testEmailBusy || smtpBusy}
                   onClick={async () => {
                     if (!testEmailTo.trim()) {
+                      setSmtpFeedback({
+                        type: 'error',
+                        message: 'Enter a recipient email address to send a test email.',
+                      });
                       onNotify('error', 'Enter a recipient email address to send a test email.');
                       return;
                     }
                     setTestEmailBusy(true);
+                    setSmtpFeedback(null);
                     try {
                       // Save current SMTP inputs first so testing works in a single click
                       const saved = await api.updateSmtpSettings({
@@ -1352,9 +1372,13 @@ export const AdminConsoleView: React.FC<{
                       applySmtpToForm(saved);
                       await onRefreshAdminStatus();
                       const res = await api.sendTestSmtpEmail(testEmailTo.trim());
-                      onNotify('success', `Test email delivered to ${res.sentTo}`);
+                      const okMsg = `Test email delivered successfully to ${res.sentTo}!`;
+                      setSmtpFeedback({ type: 'success', message: okMsg });
+                      onNotify('success', okMsg);
                     } catch (err) {
-                      onNotify('error', (err as Error).message);
+                      const errMsg = (err as Error).message;
+                      setSmtpFeedback({ type: 'error', message: errMsg });
+                      onNotify('error', errMsg);
                     } finally {
                       setTestEmailBusy(false);
                     }
@@ -1366,6 +1390,23 @@ export const AdminConsoleView: React.FC<{
                 </button>
               </div>
             </div>
+
+            {smtpFeedback && (
+              <div
+                className={`rounded-xl border px-4 py-3 text-xs flex items-start gap-2.5 leading-relaxed ${
+                  smtpFeedback.type === 'success'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                    : 'bg-rose-50 border-rose-200 text-rose-900'
+                }`}
+              >
+                {smtpFeedback.type === 'success' ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                ) : (
+                  <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                )}
+                <div className="break-words">{smtpFeedback.message}</div>
+              </div>
+            )}
           </form>
         </div>
 
