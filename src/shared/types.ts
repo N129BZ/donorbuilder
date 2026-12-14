@@ -610,6 +610,7 @@ export type AppView =
   | 'funds'
   | 'reports'
   | 'labels'
+  | 'appearance'
   | 'settings'
   | 'admin'
   | 'csv-mapper';

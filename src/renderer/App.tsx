@@ -57,7 +57,6 @@ import { toCsvString } from '../shared/formatters';
 import { api, AppInfo } from './api';
 import { getSidebarStyleVars, Modal, ToastMessage, ToastStack } from './components/ui';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
-import { UserAppearanceModal } from './components/UserAppearanceModal';
 import { ImportCenterModal } from './components/ImportCenterModal';
 import { WelcomeOnboardingView } from './views/WelcomeOnboardingView';
 import { LoginView } from './views/LoginView';
@@ -76,6 +75,7 @@ import {
 import { FundsView } from './views/FundsView';
 import { ReportsView } from './views/ReportsView';
 import { MailingLabelsView } from './views/MailingLabelsView';
+import { AppearanceView } from './views/AppearanceView';
 import { SettingsView } from './views/SettingsView';
 import { CsvImportMapperView } from './views/CsvImportMapperView';
 
@@ -129,7 +129,6 @@ const fallbackOrg: OrgSettings = {
 export const App: React.FC = () => {
   const [authChecked, setAuthChecked] = useState(false);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
-  const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [initialLoaded, setInitialLoaded] = useState(false);
   const [currentUser, setCurrentUser] = useState<AppUser | null>(null);
   const [view, setView] = useState<AppView>('dashboard');
@@ -1180,6 +1179,16 @@ export const App: React.FC = () => {
           },
         ],
       },
+      {
+        label: 'User Preferences',
+        items: [
+          {
+            id: 'appearance',
+            title: 'Theme & Color Preferences',
+            icon: <Palette className="w-4 h-4" />,
+          },
+        ],
+      },
       ...(currentUser.role === 'admin'
         ? [
             {
@@ -1320,10 +1329,14 @@ export const App: React.FC = () => {
             <div className="inline-flex items-center gap-1 shrink-0">
               <button
                 type="button"
-                onClick={() => setAppearanceOpen(true)}
+                onClick={() => {
+                  setHighlightAdminZeroOut(false);
+                  setView('appearance');
+                  setMobileNavOpen(false);
+                }}
                 className="app-sidebar-control p-1.5 rounded transition"
-                title="My Theme & Color Preferences"
-                aria-label="My Theme & Color Preferences"
+                title="Personal Theme & Color Preferences"
+                aria-label="Personal Theme & Color Preferences"
               >
                 <Palette className="w-3 h-3" />
               </button>
@@ -1343,7 +1356,6 @@ export const App: React.FC = () => {
                   setCurrentUser(null);
                   setInitialLoaded(false);
                   setAdminSettingsAuthorized(false);
-                  setAppearanceOpen(false);
                   setView('dashboard');
                 }}
                 className="app-sidebar-control inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium transition"
@@ -1398,13 +1410,20 @@ export const App: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {/* Personal Theme & Color Preferences */}
+            {/* Personal Theme & Color Preferences Shortcut */}
             <button
               type="button"
-              onClick={() => setAppearanceOpen(true)}
-              title="Customize My Theme & Colors (Sidebar, Column Headers, Light/Dark)"
-              aria-label="Customize My Theme & Colors"
-              className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 text-xs font-medium transition"
+              onClick={() => {
+                setHighlightAdminZeroOut(false);
+                setView('appearance');
+              }}
+              title="Personal Theme & Color Preferences"
+              aria-label="Personal Theme & Color Preferences"
+              className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border text-xs font-medium transition ${
+                view === 'appearance'
+                  ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+              }`}
             >
               <Palette className="w-3.5 h-3.5 text-emerald-600" />
               <span className="hidden sm:inline">Theme</span>
@@ -1718,6 +1737,16 @@ export const App: React.FC = () => {
             />
           )}
 
+          {view === 'appearance' && (
+            <AppearanceView
+              user={currentUser}
+              colorMode={activeColorMode}
+              sidebarTheme={activeSidebarTheme}
+              tableHeaderTheme={activeTableHeaderTheme}
+              onUpdatePreferences={handleUpdateUserPreferences}
+            />
+          )}
+
           {currentUser.role === 'admin' && view === 'settings' && adminSettingsAuthorized && (
             <SettingsView
               org={userScopedOrg}
@@ -1732,7 +1761,6 @@ export const App: React.FC = () => {
               onBackupDb={handleBackupDb}
               onExportJsonArchive={handleExportJsonArchive}
               onNavigate={setView}
-              onOpenAppearancePreferences={() => setAppearanceOpen(true)}
               onBackToAdmin={() => {
                 setAdminSettingsAuthorized(false);
                 setView('admin');
@@ -1910,16 +1938,6 @@ export const App: React.FC = () => {
       <ToastStack
         toasts={toasts}
         onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
-      />
-
-      <UserAppearanceModal
-        open={appearanceOpen}
-        user={currentUser}
-        colorMode={activeColorMode}
-        sidebarTheme={activeSidebarTheme}
-        tableHeaderTheme={activeTableHeaderTheme}
-        onUpdatePreferences={handleUpdateUserPreferences}
-        onClose={() => setAppearanceOpen(false)}
       />
 
       <ChangePasswordModal

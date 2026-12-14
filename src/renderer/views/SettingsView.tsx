@@ -9,7 +9,6 @@ import {
   Lock,
   ArrowLeft,
   ImagePlus,
-  Palette,
 } from 'lucide-react';
 import type { AppView, OrgSettings } from '../../shared/types';
 import { api, type AppInfo } from '../api';
@@ -22,7 +21,6 @@ export const SettingsView: React.FC<{
   onBackupDb: () => Promise<void>;
   onExportJsonArchive: () => Promise<void>;
   onNavigate: (view: AppView) => void;
-  onOpenAppearancePreferences?: () => void;
   onBackToAdmin?: () => void;
 }> = ({
   org,
@@ -31,7 +29,6 @@ export const SettingsView: React.FC<{
   onBackupDb,
   onExportJsonArchive,
   onNavigate,
-  onOpenAppearancePreferences,
   onBackToAdmin,
 }) => {
     const [form, setForm] = useState<OrgSettings>(org);
@@ -229,29 +226,6 @@ export const SettingsView: React.FC<{
                 />
               </div>
             </div>
-          </div>
-
-          {/* Per-User Theme & Color Preferences Notice */}
-          <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
-            <div className="space-y-1">
-              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Palette className="w-4 h-4 text-emerald-600" />
-                Personal Theme &amp; Color Preferences (Per-User)
-              </h2>
-              <p className="text-xs text-slate-500">
-                Workspace light/dark mode, left-hand menu panel colors, and table column header combinations are saved individually for each user account.
-              </p>
-            </div>
-            {onOpenAppearancePreferences && (
-              <button
-                type="button"
-                onClick={onOpenAppearancePreferences}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition shrink-0"
-              >
-                <Palette className="w-3.5 h-3.5" />
-                Customize My Theme &amp; Colors...
-              </button>
-            )}
           </div>
 
           {/* Thank-You Letter & Tax Receipt Template */}
