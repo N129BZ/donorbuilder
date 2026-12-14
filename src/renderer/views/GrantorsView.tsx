@@ -165,6 +165,7 @@ export const GrantorFormModal: React.FC<{
             <input
               type="number"
               min="0"
+              step="any"
               className={inputCls}
               value={form.typical_grant_min}
               onChange={(e) => setForm({ ...form, typical_grant_min: Number(e.target.value) })}
@@ -175,6 +176,7 @@ export const GrantorFormModal: React.FC<{
             <input
               type="number"
               min="0"
+              step="any"
               className={inputCls}
               value={form.typical_grant_max}
               onChange={(e) => setForm({ ...form, typical_grant_max: Number(e.target.value) })}

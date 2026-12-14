@@ -11,6 +11,8 @@ import {
   Printer,
   FileDown,
   X,
+  ChevronUp,
+  ChevronDown,
 } from 'lucide-react';
 import type {
   Donation,
@@ -91,6 +93,9 @@ export const DonationFormModal: React.FC<{
   });
 
   const [form, setForm] = useState<DonationInput>(() => makeDefault(preselectedDonorId));
+  const [amountText, setAmountText] = useState<string>(() =>
+    String(makeDefault(preselectedDonorId).amount)
+  );
   const [donorSearch, setDonorSearch] = useState('');
   const [donorDropdownOpen, setDonorDropdownOpen] = useState(false);
   const [donorError, setDonorError] = useState('');
@@ -127,10 +132,15 @@ export const DonationFormModal: React.FC<{
         receipt_number: editingDonation.receipt_number,
         notes: editingDonation.notes,
       });
+      setAmountText(
+        isUnvaluedInKindDonation(editingDonation) ? '' : String(editingDonation.amount)
+      );
       const existing = donors.find((d) => d.id === editingDonation.donor_id);
       setDonorSearch(existing ? formatDonorLabel(existing) : '');
     } else {
-      setForm(makeDefault(preselectedDonorId));
+      const def = makeDefault(preselectedDonorId);
+      setForm(def);
+      setAmountText(String(def.amount));
       const pre = preselectedDonorId
         ? donors.find((d) => d.id === preselectedDonorId)
         : undefined;
@@ -187,6 +197,11 @@ export const DonationFormModal: React.FC<{
   }, [donors, donorSearch]);
 
   const sym = org.currency_symbol || '$';
+  const configuredIncrement = Number(org.gift_amount_increment);
+  const giftAmountIncrement =
+    Number.isFinite(configuredIncrement) && configuredIncrement > 0
+      ? configuredIncrement
+      : 1;
   const isInKind =
     form.payment_method === 'In-Kind' || form.donation_type === 'In-Kind';
 
@@ -195,7 +210,7 @@ export const DonationFormModal: React.FC<{
     goodsProvided: boolean,
     goodsValue: number
   ) => {
-    const deductible = Math.max(0, nextAmount - (goodsProvided ? goodsValue : 0));
+    const deductible = Math.max(0, Math.round((nextAmount - (goodsProvided ? goodsValue : 0)) * 100) / 100);
     setForm((prev) => ({
       ...prev,
       amount: nextAmount,
@@ -203,6 +218,25 @@ export const DonationFormModal: React.FC<{
       goods_services_value: goodsValue,
       tax_deductible_amount: deductible,
     }));
+  };
+
+  const stepGiftAmount = (direction: 1 | -1) => {
+    const parsed = Number(amountText);
+    const curr =
+      amountText.trim() !== '' && Number.isFinite(parsed)
+        ? parsed
+        : Number(form.amount || 0);
+    const next = Math.max(
+      0,
+      Math.round((curr + direction * giftAmountIncrement) * 100) / 100
+    );
+    const hasCents = Math.round(next * 100) % 100 !== 0;
+    setAmountText(hasCents ? next.toFixed(2) : String(next));
+    handleAmountOrBenefitChange(
+      next,
+      form.goods_services_provided,
+      form.goods_services_value
+    );
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -432,22 +466,61 @@ export const DonationFormModal: React.FC<{
               <label className={labelCls}>
                 {isInKind ? `Estimated Value (${sym}) — Optional` : `Gift Amount (${sym}) *`}
               </label>
-              <input
-                type="number"
-                required={!isInKind}
-                min="0"
-                step="1"
-                className={inputCls}
-                value={isInKind && form.amount === 0 ? '' : form.amount}
-                placeholder={isInKind ? 'Optional (no $ value)' : undefined}
-                onChange={(e) =>
-                  handleAmountOrBenefitChange(
-                    e.target.value === '' ? 0 : Number(e.target.value),
-                    form.goods_services_provided,
-                    form.goods_services_value
-                  )
-                }
-              />
+              <div className="relative">
+                <input
+                  type="number"
+                  required={!isInKind}
+                  min="0"
+                  step="any"
+                  inputMode="decimal"
+                  className={`${inputCls} pr-8 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
+                  value={amountText}
+                  placeholder={isInKind ? 'Optional (no $ value)' : '0.00'}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      stepGiftAmount(1);
+                    } else if (e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      stepGiftAmount(-1);
+                    }
+                  }}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setAmountText(raw);
+                    const parsed = raw.trim() === '' ? 0 : Number(raw);
+                    if (Number.isFinite(parsed) && parsed >= 0) {
+                      handleAmountOrBenefitChange(
+                        parsed,
+                        form.goods_services_provided,
+                        form.goods_services_value
+                      );
+                    }
+                  }}
+                />
+                <div className="absolute inset-y-0 right-1 flex flex-col justify-center">
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onClick={() => stepGiftAmount(1)}
+                    title={`Increase by ${formatCurrency(giftAmountIncrement, sym)}`}
+                    aria-label={`Increase gift amount by ${formatCurrency(giftAmountIncrement, sym)}`}
+                    className="px-1 py-0.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-t leading-none"
+                  >
+                    <ChevronUp className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onClick={() => stepGiftAmount(-1)}
+                    title={`Decrease by ${formatCurrency(giftAmountIncrement, sym)}`}
+                    aria-label={`Decrease gift amount by ${formatCurrency(giftAmountIncrement, sym)}`}
+                    className="px-1 py-0.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-b leading-none"
+                  >
+                    <ChevronDown className="w-3 h-3" />
+                  </button>
+                </div>
+              </div>
             </div>
             <div>
               <label className={labelCls}>Payment Method</label>
@@ -457,6 +530,9 @@ export const DonationFormModal: React.FC<{
                 onChange={(e) => {
                   const nextMethod = e.target.value as PaymentMethod;
                   const switchingToInKind = nextMethod === 'In-Kind' && !isInKind && !editingDonation;
+                  if (switchingToInKind) {
+                    setAmountText('');
+                  }
                   setForm({
                     ...form,
                     payment_method: nextMethod,
@@ -497,6 +573,9 @@ export const DonationFormModal: React.FC<{
                 onChange={(e) => {
                   const nextType = e.target.value as DonationType;
                   const switchingToInKind = nextType === 'In-Kind' && !isInKind && !editingDonation;
+                  if (switchingToInKind) {
+                    setAmountText('');
+                  }
                   setForm({
                     ...form,
                     donation_type: nextType,
@@ -622,7 +701,7 @@ export const DonationFormModal: React.FC<{
                   <input
                     type="number"
                     min="0"
-                    step="100"
+                    step="any"
                     className={inputCls}
                     value={form.goods_services_value}
                     onChange={(e) =>

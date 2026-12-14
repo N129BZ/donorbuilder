@@ -9,6 +9,7 @@ import {
   Lock,
   ArrowLeft,
   ImagePlus,
+  HeartHandshake,
 } from 'lucide-react';
 import type { AppView, OrgSettings } from '../../shared/types';
 import { api, type AppInfo } from '../api';
@@ -32,6 +33,9 @@ export const SettingsView: React.FC<{
   onBackToAdmin,
 }) => {
     const [form, setForm] = useState<OrgSettings>(org);
+    const [incrementInput, setIncrementInput] = useState<string>(
+      String(org.gift_amount_increment ?? 1)
+    );
     const headerTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
     const thankYouTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
     const personalThankYouTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
@@ -47,6 +51,7 @@ export const SettingsView: React.FC<{
 
     React.useEffect(() => {
       setForm(org);
+      setIncrementInput(String(org.gift_amount_increment ?? 1));
     }, [org]);
 
     React.useEffect(() => {
@@ -234,6 +239,78 @@ export const SettingsView: React.FC<{
                   value={form.website}
                   onChange={(e) => setForm({ ...form, website: e.target.value })}
                 />
+              </div>
+            </div>
+          </div>
+
+          {/* Donation Entry Gift Amount Increment */}
+          <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2 border-b border-slate-100 pb-2.5">
+                <HeartHandshake className="w-4 h-4 text-emerald-600" />
+                Donation Entry — Gift Amount Arrow Increment
+              </h2>
+              <p className="text-xs text-slate-500 mt-2">
+                Set the dollar increment added or subtracted each time the up/down arrows (or keyboard Up/Down keys) are used in the Donation Record&apos;s <strong>Gift Amount</strong> box. Any exact amount (including cents, such as <code className="font-mono font-semibold text-slate-700">22.95</code>) can still be hand-entered at any time.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-end gap-4">
+              <div className="w-48">
+                <label htmlFor="gift-amount-increment" className={labelCls}>
+                  Increment Value ({form.currency_symbol || '$'})
+                </label>
+                <input
+                  id="gift-amount-increment"
+                  type="number"
+                  min="0.01"
+                  step="any"
+                  required
+                  className={inputCls}
+                  value={incrementInput}
+                  onBlur={() => {
+                    const raw = parseFloat(incrementInput);
+                    const valid = Number.isFinite(raw) && raw > 0 ? raw : 1;
+                    setIncrementInput(String(valid));
+                    setForm((prev) => ({ ...prev, gift_amount_increment: valid }));
+                  }}
+                  onChange={(e) => {
+                    const text = e.target.value;
+                    setIncrementInput(text);
+                    const raw = parseFloat(text);
+                    if (Number.isFinite(raw) && raw > 0) {
+                      setForm({ ...form, gift_amount_increment: raw });
+                    }
+                  }}
+                />
+              </div>
+              <div className="space-y-1">
+                <span className="block text-[11px] font-semibold text-slate-500">
+                  Quick Presets
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[1, 5, 10, 25, 50, 100].map((preset) => {
+                    const active = (form.gift_amount_increment ?? 1) === preset;
+                    const sym = form.currency_symbol || '$';
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => {
+                          setIncrementInput(String(preset));
+                          setForm({ ...form, gift_amount_increment: preset });
+                        }}
+                        className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition ${
+                          active
+                            ? 'bg-emerald-600 border-emerald-600 text-white shadow-2xs'
+                            : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        {sym}
+                        {preset}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </div>

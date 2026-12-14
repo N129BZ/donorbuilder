@@ -607,6 +607,7 @@ describe('DonorDatabase & Non-Profit Stewardship Logic', () => {
     expect(initial.thank_you_signature_color).toBe('#1e3a8a');
     expect(initial.table_header_theme).toBe('emerald');
     expect(initial.community_directory_title).toBe('Community Directory');
+    expect(initial.gift_amount_increment).toBe(1);
 
     const updated = db.updateOrgSettings({
       thank_you_logo_enabled: false,
@@ -621,9 +622,11 @@ describe('DonorDatabase & Non-Profit Stewardship Logic', () => {
       thank_you_signature_color: '#14532d',
       table_header_theme: 'navy',
       community_directory_title: 'Chamber & Partner Directory',
+      gift_amount_increment: 25,
     });
     expect(updated.table_header_theme).toBe('navy');
     expect(updated.community_directory_title).toBe('Chamber & Partner Directory');
+    expect(updated.gift_amount_increment).toBe(25);
     expect(updated.thank_you_logo_enabled).toBe(false);
     expect(updated.thank_you_logo_position).toBe('top-right');
     expect(updated.thank_you_logo_height).toBe(84);

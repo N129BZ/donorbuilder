@@ -156,6 +156,7 @@ export interface OrgSettings {
   default_donation_fund_id: number | null;
   fiscal_year_start_month: number;
   currency_symbol: string;
+  gift_amount_increment?: number;
   community_directory_title?: string;
   table_header_theme?: TableHeaderTheme;
   org_initialized?: boolean;

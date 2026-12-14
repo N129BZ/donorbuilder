@@ -258,7 +258,7 @@ export const FundsView: React.FC<{
             <input
               type="number"
               min="0"
-              step="100"
+              step="any"
               className={inputCls}
               value={form.goal_amount}
               onChange={(e) => setForm({ ...form, goal_amount: Number(e.target.value) })}

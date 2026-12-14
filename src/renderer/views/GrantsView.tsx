@@ -235,7 +235,7 @@ export const GrantFormModal: React.FC<{
               <input
                 type="number"
                 min="0"
-                step="100"
+                step="any"
                 className={inputCls}
                 value={form.amount_requested}
                 onChange={(e) =>
@@ -248,7 +248,7 @@ export const GrantFormModal: React.FC<{
               <input
                 type="number"
                 min="0"
-                step="100"
+                step="any"
                 className={inputCls}
                 value={form.amount_awarded}
                 onChange={(e) =>
@@ -261,7 +261,7 @@ export const GrantFormModal: React.FC<{
               <input
                 type="number"
                 min="0"
-                step="100"
+                step="any"
                 className={inputCls}
                 value={form.match_required}
                 onChange={(e) =>
@@ -999,7 +999,7 @@ export const GrantsView: React.FC<{
                     type="number"
                     required
                     min="0.01"
-                    step="100"
+                    step="any"
                     className={inputCls}
                     value={payAmount}
                     onChange={(e) => setPayAmount(Number(e.target.value))}

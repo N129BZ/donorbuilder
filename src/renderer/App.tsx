@@ -123,6 +123,7 @@ const fallbackOrg: OrgSettings = {
   default_donation_fund_id: null,
   fiscal_year_start_month: 1,
   currency_symbol: '$',
+  gift_amount_increment: 1,
   community_directory_title: 'Community Directory',
   table_header_theme: 'emerald',
   org_initialized: false,

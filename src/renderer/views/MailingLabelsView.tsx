@@ -470,7 +470,7 @@ export const MailingLabelsView: React.FC<{
             <input
               type="number"
               min="0"
-              step="50"
+              step="any"
               disabled={audience === 'grantors' || audience === 'community'}
               className={inputCls}
               value={minLifetime}
