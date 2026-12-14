@@ -62,6 +62,7 @@ import { WelcomeOnboardingView } from './views/WelcomeOnboardingView';
 import { LoginView } from './views/LoginView';
 import { ForcePasswordChangeView } from './views/ForcePasswordChangeView';
 import { AdminConsoleView } from './views/AdminConsoleView';
+import { AnonymousDonorCodesView } from './views/AnonymousDonorCodesView';
 import { DashboardView } from './views/DashboardView';
 import { DonorFormModal, DonorsView } from './views/DonorsView';
 import { DonationFormModal, DonationsView } from './views/DonationsView';
@@ -165,13 +166,17 @@ export const App: React.FC = () => {
   const [importCenterOpen, setImportCenterOpen] = useState(false);
   const [highlightAdminZeroOut, setHighlightAdminZeroOut] = useState(false);
   const [adminSettingsAuthorized, setAdminSettingsAuthorized] = useState(false);
+  const [adminAnonAuthorized, setAdminAnonAuthorized] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
 
   useEffect(() => {
     if (view !== 'settings' && adminSettingsAuthorized) {
       setAdminSettingsAuthorized(false);
     }
-  }, [view, adminSettingsAuthorized]);
+    if (view !== 'anonymous-codes' && adminAnonAuthorized) {
+      setAdminAnonAuthorized(false);
+    }
+  }, [view, adminSettingsAuthorized, adminAnonAuthorized]);
 
   // Interactive CSV Field Mapper State
   const [csvMapperTarget, setCsvMapperTarget] = useState<CsvImportTarget>('donors');
@@ -717,7 +722,12 @@ export const App: React.FC = () => {
     const unsubscribe = api.onMenuCommand((cmd) => {
       if (cmd.type === 'navigate') {
         setHighlightAdminZeroOut(false);
-        if ((cmd.view === 'admin' || cmd.view === 'settings') && currentUser?.role !== 'admin') {
+        if (
+          (cmd.view === 'admin' ||
+            cmd.view === 'settings' ||
+            cmd.view === 'anonymous-codes') &&
+          currentUser?.role !== 'admin'
+        ) {
           notify('error', 'Administrator privileges are required to access Admin Console.');
           return;
         }
@@ -1785,7 +1795,29 @@ export const App: React.FC = () => {
           )}
 
           {currentUser.role === 'admin' &&
-            (view === 'admin' || (view === 'settings' && !adminSettingsAuthorized)) && (
+            view === 'anonymous-codes' &&
+            adminAnonAuthorized && (
+              <AnonymousDonorCodesView
+                org={userScopedOrg}
+                onBackToAdmin={() => {
+                  setAdminAnonAuthorized(false);
+                  setView('admin');
+                }}
+                onAfterMutate={async () => {
+                  await refreshAll();
+                }}
+                onOpenNewDonationForDonor={(donorId) => {
+                  setPreselectedDonorId(donorId);
+                  setQuickDonationOpen(true);
+                }}
+                onNotify={notify}
+              />
+            )}
+
+          {currentUser.role === 'admin' &&
+            (view === 'admin' ||
+              (view === 'settings' && !adminSettingsAuthorized) ||
+              (view === 'anonymous-codes' && !adminAnonAuthorized)) && (
             <AdminConsoleView
               currentUser={currentUser}
               adminStatus={adminStatus}
@@ -1813,6 +1845,10 @@ export const App: React.FC = () => {
               onOpenOrganizationSettings={() => {
                 setAdminSettingsAuthorized(true);
                 setView('settings');
+              }}
+              onOpenAnonymousDonorCodes={() => {
+                setAdminAnonAuthorized(true);
+                setView('anonymous-codes');
               }}
               onAfterZeroOut={async () => {
                 setView('dashboard');

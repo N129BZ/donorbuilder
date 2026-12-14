@@ -19,22 +19,17 @@ import {
   UserPlus,
   ShieldCheck,
   Save,
-  Pencil,
-  Plus,
-  X,
   Lock,
 } from 'lucide-react';
 import type {
   AdminStatus,
-  AnonymousDonorCode,
   AppUser,
   OrgSettings,
   UserRole,
 } from '../../shared/types';
-import { formatCurrency } from '../../shared/formatters';
 import type { AppInfo } from '../api';
 import { api } from '../api';
-import { ConfirmModal, getTableHeaderClass, inputCls, labelCls } from '../components/ui';
+import { ConfirmModal, inputCls, labelCls } from '../components/ui';
 
 export const AdminConsoleView: React.FC<{
   currentUser: AppUser;
@@ -51,6 +46,7 @@ export const AdminConsoleView: React.FC<{
   onExportCommunityCsv: () => Promise<void>;
   onOpenCsvMapper?: () => void;
   onOpenOrganizationSettings: () => void;
+  onOpenAnonymousDonorCodes: () => void;
   onAfterZeroOut: () => Promise<void>;
   onAfterRestoreOrSeed: () => Promise<void>;
   onRefreshAdminStatus: () => Promise<void>;
@@ -70,6 +66,7 @@ export const AdminConsoleView: React.FC<{
   onExportCommunityCsv,
   onOpenCsvMapper,
   onOpenOrganizationSettings,
+  onOpenAnonymousDonorCodes,
   onAfterZeroOut,
   onAfterRestoreOrSeed,
   onRefreshAdminStatus,
@@ -122,27 +119,6 @@ export const AdminConsoleView: React.FC<{
     const [deleteUserTarget, setDeleteUserTarget] = useState<AppUser | null>(null);
     const [deleteUserBusy, setDeleteUserBusy] = useState(false);
 
-    // Confidential Anonymous Donor Code Mapping State
-    const [anonCodes, setAnonCodes] = useState<AnonymousDonorCode[]>([]);
-    const [newAnonCode, setNewAnonCode] = useState('');
-    const [newAnonName, setNewAnonName] = useState('');
-    const [newAnonNotes, setNewAnonNotes] = useState('');
-    const [anonBusy, setAnonBusy] = useState(false);
-    const [editingAnonId, setEditingAnonId] = useState<number | null>(null);
-    const [editAnonCode, setEditAnonCode] = useState('');
-    const [editAnonName, setEditAnonName] = useState('');
-    const [editAnonNotes, setEditAnonNotes] = useState('');
-    const [deleteAnonTarget, setDeleteAnonTarget] = useState<AnonymousDonorCode | null>(null);
-
-    const refreshAnonCodes = async () => {
-      try {
-        const rows = await api.listAnonymousDonorCodes();
-        setAnonCodes(rows);
-      } catch (err) {
-        onNotify('error', (err as Error).message);
-      }
-    };
-
     const refreshUsers = async () => {
       try {
         const list = await api.listUsers();
@@ -154,7 +130,6 @@ export const AdminConsoleView: React.FC<{
 
     useEffect(() => {
       refreshUsers();
-      refreshAnonCodes();
     }, []);
 
     // Independent Partial Zero-Out State (Donors vs. Community)
@@ -358,253 +333,25 @@ export const AdminConsoleView: React.FC<{
         {/* Confidential Anonymous Donor Code Directory (Admin Protected) */}
         <div
           data-testid="admin-section-anonymous-codes"
-          className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-4"
+          className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs flex flex-wrap items-center justify-between gap-4"
         >
-          <div className="flex items-start gap-3">
-            <div className="p-2 rounded-lg bg-amber-50 text-amber-700 shrink-0">
-              <Lock className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                Confidential Anonymous Donor Code Directory (Admin Only)
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Map a special code (e.g., <code className="font-mono font-semibold text-slate-700">ANON-001</code>) to an anonymous donor&apos;s real name. Adding a code automatically creates a matching coded entry in the <strong>Donor *</strong> selector so donations maintain a consistent identity while keeping the donor&apos;s real name restricted to this table.
-              </p>
-            </div>
+          <div>
+            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <Lock className="w-4 h-4 text-amber-600" />
+              Confidential Anonymous Donor Code Directory (Admin Only)
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Map confidential donor names, contact details, and mailing addresses to anonymous ledger codes while showing only the anonymous code in the Donors Directory.
+            </p>
           </div>
-
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (!newAnonCode.trim() || !newAnonName.trim() || anonBusy) return;
-              setAnonBusy(true);
-              try {
-                const created = await api.createAnonymousDonorCode({
-                  code: newAnonCode.trim(),
-                  donor_name: newAnonName.trim(),
-                  notes: newAnonNotes.trim(),
-                });
-                setNewAnonCode('');
-                setNewAnonName('');
-                setNewAnonNotes('');
-                await refreshAnonCodes();
-                await onAfterRestoreOrSeed();
-                onNotify(
-                  'success',
-                  `Mapped code "${created.code}" and registered coded Donor profile`
-                );
-              } catch (err) {
-                onNotify('error', (err as Error).message);
-              } finally {
-                setAnonBusy(false);
-              }
-            }}
-            autoComplete="off"
-            className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end bg-slate-50 p-4 rounded-xl border border-slate-200"
+          <button
+            type="button"
+            onClick={onOpenAnonymousDonorCodes}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 shadow-xs shrink-0"
           >
-            <div className="sm:col-span-3">
-              <label htmlFor="new-anon-code" className={labelCls}>
-                Special Code *
-              </label>
-              <input
-                id="new-anon-code"
-                type="text"
-                required
-                maxLength={40}
-                value={newAnonCode}
-                onChange={(e) => setNewAnonCode(e.target.value)}
-                placeholder="e.g. ANON-001"
-                className={`${inputCls} font-mono`}
-              />
-            </div>
-            <div className="sm:col-span-4">
-              <label htmlFor="new-anon-name" className={labelCls}>
-                Confidential Donor Name *
-              </label>
-              <input
-                id="new-anon-name"
-                type="text"
-                required
-                maxLength={120}
-                value={newAnonName}
-                onChange={(e) => setNewAnonName(e.target.value)}
-                placeholder="Real donor name (Admin-only)"
-                className={inputCls}
-              />
-            </div>
-            <div className="sm:col-span-3">
-              <label htmlFor="new-anon-notes" className={labelCls}>
-                Notes (Optional)
-              </label>
-              <input
-                id="new-anon-notes"
-                type="text"
-                maxLength={200}
-                value={newAnonNotes}
-                onChange={(e) => setNewAnonNotes(e.target.value)}
-                placeholder="e.g. Board President hand-delivers"
-                className={inputCls}
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <button
-                type="submit"
-                disabled={anonBusy}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50"
-              >
-                <Plus className="w-4 h-4" />
-                Add Code
-              </button>
-            </div>
-          </form>
-
-          <div className="border border-slate-200 rounded-xl overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className={getTableHeaderClass(org.table_header_theme)}>
-                <tr>
-                  <th className="px-3.5 py-2.5">Special Code</th>
-                  <th className="px-3.5 py-2.5">Confidential Donor Name</th>
-                  <th className="px-3.5 py-2.5">Notes</th>
-                  <th className="px-3.5 py-2.5 text-right">Recorded Gifts</th>
-                  <th className="px-3.5 py-2.5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {anonCodes.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="px-4 py-6 text-center text-slate-400">
-                      No anonymous donor codes mapped yet. Add a code above to map an anonymous donor.
-                    </td>
-                  </tr>
-                ) : (
-                  anonCodes.map((ac) => {
-                    const isEditing = editingAnonId === ac.id;
-                    const sym = org.currency_symbol || '$';
-                    return (
-                      <tr key={ac.id} className="hover:bg-slate-50/70">
-                        <td className="px-3.5 py-2.5 whitespace-nowrap">
-                          {isEditing ? (
-                            <input
-                              type="text"
-                              value={editAnonCode}
-                              onChange={(e) => setEditAnonCode(e.target.value)}
-                              className={`${inputCls} py-1 text-xs font-mono w-32`}
-                              aria-label="Edit special code"
-                            />
-                          ) : (
-                            <span className="inline-block px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 font-mono font-bold">
-                              {ac.code}
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-3.5 py-2.5 font-semibold text-slate-900">
-                          {isEditing ? (
-                            <input
-                              type="text"
-                              value={editAnonName}
-                              onChange={(e) => setEditAnonName(e.target.value)}
-                              className={`${inputCls} py-1 text-xs`}
-                              aria-label="Edit confidential donor name"
-                            />
-                          ) : (
-                            ac.donor_name
-                          )}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-slate-600">
-                          {isEditing ? (
-                            <input
-                              type="text"
-                              value={editAnonNotes}
-                              onChange={(e) => setEditAnonNotes(e.target.value)}
-                              className={`${inputCls} py-1 text-xs`}
-                              aria-label="Edit notes"
-                            />
-                          ) : (
-                            ac.notes || '—'
-                          )}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-right whitespace-nowrap text-slate-700">
-                          <span className="font-semibold">{ac.donation_count || 0}</span> gift
-                          {(ac.donation_count || 0) === 1 ? '' : 's'} •{' '}
-                          <span className="font-bold text-emerald-700">
-                            {formatCurrency(ac.total_donated || 0, sym)}
-                          </span>
-                        </td>
-                        <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
-                          {isEditing ? (
-                            <div className="inline-flex items-center gap-1">
-                              <button
-                                type="button"
-                                disabled={anonBusy}
-                                onClick={async () => {
-                                  if (!editAnonCode.trim() || !editAnonName.trim()) return;
-                                  setAnonBusy(true);
-                                  try {
-                                    await api.updateAnonymousDonorCode(ac.id, {
-                                      code: editAnonCode.trim(),
-                                      donor_name: editAnonName.trim(),
-                                      notes: editAnonNotes.trim(),
-                                    });
-                                    setEditingAnonId(null);
-                                    await refreshAnonCodes();
-                                    await onAfterRestoreOrSeed();
-                                    onNotify('success', 'Anonymous donor code mapping updated');
-                                  } catch (err) {
-                                    onNotify('error', (err as Error).message);
-                                  } finally {
-                                    setAnonBusy(false);
-                                  }
-                                }}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-700"
-                              >
-                                <Save className="w-3 h-3" />
-                                Save
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setEditingAnonId(null)}
-                                className="p-1 rounded-md text-slate-500 hover:bg-slate-200"
-                                title="Cancel"
-                              >
-                                <X className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          ) : (
-                            <div className="inline-flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingAnonId(ac.id);
-                                  setEditAnonCode(ac.code);
-                                  setEditAnonName(ac.donor_name);
-                                  setEditAnonNotes(ac.notes || '');
-                                }}
-                                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100"
-                                title="Edit code mapping"
-                                aria-label={`Edit code ${ac.code}`}
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setDeleteAnonTarget(ac)}
-                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-                                title="Delete code mapping"
-                                aria-label={`Delete code ${ac.code}`}
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
+            <Lock className="w-4 h-4" />
+            Open Anonymous Donor Code Directory...
+          </button>
         </div>
 
         {/* Donor & Community Data CSV Import, Export & Independent Zero-Out (Admin Protected) */}
@@ -1338,37 +1085,6 @@ export const AdminConsoleView: React.FC<{
               onNotify('error', (err as Error).message);
             } finally {
               setDeleteUserBusy(false);
-            }
-          }}
-        />
-
-        {/* Confirmation Modal for Deleting an Anonymous Donor Code Mapping */}
-        <ConfirmModal
-          open={deleteAnonTarget !== null}
-          title="Remove Anonymous Donor Code Mapping"
-          message={
-            deleteAnonTarget
-              ? `Remove confidential code mapping "${deleteAnonTarget.code}" (${deleteAnonTarget.donor_name}) from this Admin lookup table? Existing coded donation records in the ledger will NOT be deleted.`
-              : ''
-          }
-          confirmLabel={anonBusy ? 'Removing...' : 'Remove Code Mapping'}
-          danger
-          onCancel={() => {
-            if (!anonBusy) setDeleteAnonTarget(null);
-          }}
-          onConfirm={async () => {
-            if (!deleteAnonTarget || anonBusy) return;
-            setAnonBusy(true);
-            try {
-              await api.deleteAnonymousDonorCode(deleteAnonTarget.id);
-              const removedCode = deleteAnonTarget.code;
-              setDeleteAnonTarget(null);
-              await refreshAnonCodes();
-              onNotify('info', `Removed code mapping "${removedCode}"`);
-            } catch (err) {
-              onNotify('error', (err as Error).message);
-            } finally {
-              setAnonBusy(false);
             }
           }}
         />
