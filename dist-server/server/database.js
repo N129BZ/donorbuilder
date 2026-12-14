@@ -293,6 +293,9 @@ class DonorDatabase {
         password_hash TEXT NOT NULL,
         is_active INTEGER NOT NULL DEFAULT 1,
         must_change_password INTEGER NOT NULL DEFAULT 0,
+        color_mode TEXT NOT NULL DEFAULT 'light',
+        table_header_theme TEXT NOT NULL DEFAULT 'emerald',
+        sidebar_theme TEXT NOT NULL DEFAULT 'slate-dark',
         last_login_at TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -308,10 +311,27 @@ class DonorDatabase {
       CREATE INDEX IF NOT EXISTS idx_user_sessions_user_id ON user_sessions(user_id);
       CREATE INDEX IF NOT EXISTS idx_user_sessions_expires_at ON user_sessions(expires_at);
     `);
-        // Auto-migrate existing users table if created before must_change_password was added
+        // Auto-migrate existing users table if created before newer columns were added
         const userCols = this.db.prepare('PRAGMA table_info(users)').all();
         if (!userCols.some((c) => c.name === 'must_change_password')) {
             this.db.exec('ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0;');
+        }
+        if (!userCols.some((c) => c.name === 'color_mode')) {
+            this.db.exec("ALTER TABLE users ADD COLUMN color_mode TEXT NOT NULL DEFAULT 'light';");
+        }
+        if (!userCols.some((c) => c.name === 'table_header_theme')) {
+            this.db.exec("ALTER TABLE users ADD COLUMN table_header_theme TEXT NOT NULL DEFAULT 'emerald';");
+            const existingOrgHeader = this.db
+                .prepare("SELECT value FROM org_settings WHERE key = 'table_header_theme'")
+                .get();
+            if (existingOrgHeader?.value && DonorDatabase.isValidTableHeaderTheme(existingOrgHeader.value)) {
+                this.db
+                    .prepare('UPDATE users SET table_header_theme = ?')
+                    .run(existingOrgHeader.value);
+            }
+        }
+        if (!userCols.some((c) => c.name === 'sidebar_theme')) {
+            this.db.exec("ALTER TABLE users ADD COLUMN sidebar_theme TEXT NOT NULL DEFAULT 'slate-dark';");
         }
         // Ensure only accounts whose current password is the default "password" have must_change_password = 1
         const flaggedUsers = this.db
@@ -446,12 +466,7 @@ class DonorDatabase {
                 : null,
             fiscal_year_start_month: Number(map.fiscal_year_start_month ?? BLANK_ORG_SETTINGS.fiscal_year_start_month),
             currency_symbol: map.currency_symbol ?? BLANK_ORG_SETTINGS.currency_symbol,
-            table_header_theme: map.table_header_theme === 'emerald' ||
-                map.table_header_theme === 'slate-light' ||
-                map.table_header_theme === 'slate-dark' ||
-                map.table_header_theme === 'navy' ||
-                map.table_header_theme === 'teal' ||
-                map.table_header_theme === 'rose'
+            table_header_theme: DonorDatabase.isValidTableHeaderTheme(map.table_header_theme)
                 ? map.table_header_theme
                 : BLANK_ORG_SETTINGS.table_header_theme,
             org_initialized: initialized,
@@ -2775,6 +2790,26 @@ class DonorDatabase {
     }
     // ==================== USER ACCOUNTS, ROLE-BASED ACCESS & SESSIONS (SQLite) ====================
     static DEFAULT_NEW_USER_PASSWORD = 'password';
+    static isValidTableHeaderTheme(val) {
+        return (val === 'emerald' ||
+            val === 'slate-light' ||
+            val === 'slate-dark' ||
+            val === 'navy' ||
+            val === 'teal' ||
+            val === 'indigo' ||
+            val === 'burgundy' ||
+            val === 'rose');
+    }
+    static isValidSidebarTheme(val) {
+        return (val === 'slate-dark' ||
+            val === 'navy' ||
+            val === 'emerald-dark' ||
+            val === 'teal-dark' ||
+            val === 'indigo-dark' ||
+            val === 'burgundy' ||
+            val === 'slate-light' ||
+            val === 'sand-light');
+    }
     normalizeUsername(username) {
         return (username || '').trim().toLowerCase();
     }
@@ -2785,6 +2820,13 @@ class DonorDatabase {
             role: row.role === 'admin' ? 'admin' : 'user',
             active: Boolean(row.is_active),
             must_change_password: Boolean(row.must_change_password),
+            color_mode: row.color_mode === 'dark' ? 'dark' : 'light',
+            table_header_theme: DonorDatabase.isValidTableHeaderTheme(row.table_header_theme)
+                ? row.table_header_theme
+                : 'emerald',
+            sidebar_theme: DonorDatabase.isValidSidebarTheme(row.sidebar_theme)
+                ? row.sidebar_theme
+                : 'slate-dark',
             created_at: String(row.created_at || ''),
             updated_at: String(row.updated_at || ''),
         };
@@ -2821,7 +2863,7 @@ class DonorDatabase {
     }
     listUsers() {
         const rows = this.db
-            .prepare(`SELECT id, username, display_name, role, is_active, must_change_password, created_at, updated_at
+            .prepare(`SELECT id, username, display_name, role, is_active, must_change_password, color_mode, table_header_theme, sidebar_theme, created_at, updated_at
          FROM users
          ORDER BY CASE WHEN username = 'admin' THEN 0 WHEN role = 'admin' THEN 1 ELSE 2 END, username ASC`)
             .all();
@@ -2832,7 +2874,7 @@ class DonorDatabase {
         if (!norm)
             return null;
         const row = this.db
-            .prepare(`SELECT id, username, display_name, role, is_active, must_change_password, created_at, updated_at
+            .prepare(`SELECT id, username, display_name, role, is_active, must_change_password, color_mode, table_header_theme, sidebar_theme, created_at, updated_at
          FROM users WHERE username = ?`)
             .get(norm);
         return row ? this.mapUserRow(row) : null;
@@ -2949,6 +2991,41 @@ class DonorDatabase {
         }
         this.updateUser(norm, { password: cleanNew, must_change_password: false });
     }
+    updateUserPreferences(username, prefs) {
+        const norm = this.normalizeUsername(username);
+        const row = this.db
+            .prepare(`SELECT id, color_mode, table_header_theme, sidebar_theme
+         FROM users WHERE username = ?`)
+            .get(norm);
+        if (!row) {
+            throw new Error(`User "${username}" not found.`);
+        }
+        const nextColorMode = prefs.color_mode !== undefined
+            ? prefs.color_mode === 'dark'
+                ? 'dark'
+                : 'light'
+            : row.color_mode === 'dark'
+                ? 'dark'
+                : 'light';
+        const nextTableHeaderTheme = prefs.table_header_theme !== undefined &&
+            DonorDatabase.isValidTableHeaderTheme(prefs.table_header_theme)
+            ? prefs.table_header_theme
+            : DonorDatabase.isValidTableHeaderTheme(row.table_header_theme)
+                ? row.table_header_theme
+                : 'emerald';
+        const nextSidebarTheme = prefs.sidebar_theme !== undefined &&
+            DonorDatabase.isValidSidebarTheme(prefs.sidebar_theme)
+            ? prefs.sidebar_theme
+            : DonorDatabase.isValidSidebarTheme(row.sidebar_theme)
+                ? row.sidebar_theme
+                : 'slate-dark';
+        this.db
+            .prepare(`UPDATE users
+         SET color_mode = ?, table_header_theme = ?, sidebar_theme = ?, updated_at = datetime('now')
+         WHERE id = ?`)
+            .run(nextColorMode, nextTableHeaderTheme, nextSidebarTheme, row.id);
+        return this.getUserByUsername(norm);
+    }
     deleteUser(username) {
         const norm = this.normalizeUsername(username);
         const row = this.db
@@ -2972,7 +3049,7 @@ class DonorDatabase {
         if (!norm || !cleanPass)
             return null;
         const row = this.db
-            .prepare(`SELECT id, username, display_name, role, password_hash, is_active, must_change_password, created_at, updated_at
+            .prepare(`SELECT id, username, display_name, role, password_hash, is_active, must_change_password, color_mode, table_header_theme, sidebar_theme, created_at, updated_at
          FROM users WHERE username = ?`)
             .get(norm);
         if (!row || !Boolean(row.is_active))
@@ -3012,7 +3089,7 @@ class DonorDatabase {
             return null;
         const tokenHash = this.hashSessionToken(token);
         const row = this.db
-            .prepare(`SELECT u.id, u.username, u.display_name, u.role, u.is_active, u.must_change_password, u.created_at, u.updated_at, s.expires_at
+            .prepare(`SELECT u.id, u.username, u.display_name, u.role, u.is_active, u.must_change_password, u.color_mode, u.table_header_theme, u.sidebar_theme, u.created_at, u.updated_at, s.expires_at
          FROM user_sessions s
          JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = ?`)

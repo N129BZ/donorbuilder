@@ -151,6 +151,15 @@ app.post('/api/auth/change-password', (req, res) => {
     broadcastDbChanged();
     res.json({ ok: true });
 });
+app.put('/api/auth/preferences', (req, res) => {
+    const user = res.locals.user;
+    const updated = db.updateUserPreferences(user.username, {
+        color_mode: req.body?.color_mode,
+        table_header_theme: req.body?.table_header_theme,
+        sidebar_theme: req.body?.sidebar_theme,
+    });
+    res.json({ user: updated });
+});
 app.get('/api/users', (req, res) => {
     if (!requireAdminUser(req, res))
         return;
