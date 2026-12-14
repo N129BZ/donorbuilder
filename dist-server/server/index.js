@@ -257,22 +257,14 @@ app.get('/api/admin/anonymous-codes', (req, res) => {
 app.post('/api/admin/anonymous-codes', (req, res) => {
     if (!requireAdminUser(req, res))
         return;
-    const created = db.createAnonymousDonorCode({
-        code: String(req.body?.code || ''),
-        donor_name: String(req.body?.donor_name || ''),
-        notes: req.body?.notes !== undefined ? String(req.body.notes) : '',
-    });
+    const created = db.createAnonymousDonorCode(req.body || {});
     broadcastDbChanged();
     res.json(created);
 });
 app.put('/api/admin/anonymous-codes/:id', (req, res) => {
     if (!requireAdminUser(req, res))
         return;
-    const updated = db.updateAnonymousDonorCode(Number(req.params.id), {
-        code: req.body?.code !== undefined ? String(req.body.code) : undefined,
-        donor_name: req.body?.donor_name !== undefined ? String(req.body.donor_name) : undefined,
-        notes: req.body?.notes !== undefined ? String(req.body.notes) : undefined,
-    });
+    const updated = db.updateAnonymousDonorCode(Number(req.params.id), req.body || {});
     broadcastDbChanged();
     res.json(updated);
 });

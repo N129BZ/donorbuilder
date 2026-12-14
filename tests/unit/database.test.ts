@@ -1044,21 +1044,43 @@ describe('DonorDatabase & Non-Profit Stewardship Logic', () => {
       ein: '12-3456789',
     });
 
-    // 1. Create an anonymous donor code mapping -> auto-creates a coded donor profile without leaking the real name
+    // 1. Create an anonymous donor code mapping with all 18 profile fields -> auto-creates a coded donor profile without leaking any real name/contact/address
     const mapped = db.createAnonymousDonorCode({
       code: 'ANON-101',
-      donor_name: 'Robert & Susan Miller',
+      donor_type: 'Household',
+      donor_tier: 'Major Donor',
+      status: 'Active',
+      title: 'Mr. & Mrs.',
+      first_name: 'Robert & Susan',
+      last_name: 'Miller',
+      organization_name: '',
+      email: 'miller.private@example.org',
+      phone: '(512) 555-0199',
+      address_line1: '400 Confidential Oak Ln',
+      address_line2: 'Suite B',
+      city: 'Marble Falls',
+      state: 'TX',
+      postal_code: '78654',
+      country: 'USA',
+      tags: 'President Delivery, Major',
       notes: 'Board President hand-delivers',
     });
     expect(mapped.code).toBe('ANON-101');
-    expect(mapped.donor_name).toBe('Robert & Susan Miller');
+    expect(mapped.display_name).toBe('Mr. & Mrs. Robert & Susan Miller');
+    expect(mapped.donor_type).toBe('Household');
+    expect(mapped.donor_tier).toBe('Major Donor');
+    expect(mapped.city).toBe('Marble Falls');
     expect(mapped.donor_id).toBeGreaterThan(0);
 
     const codedDonor = db.getDonor(mapped.donor_id!)!;
     expect(codedDonor.display_name).toBe('ANON-101');
     expect(codedDonor.envelope_name).toBe('ANON-101');
+    expect(codedDonor.donor_type).toBe('Household');
+    expect(codedDonor.donor_tier).toBe('Major Donor');
     expect(codedDonor.is_anonymous_default).toBe(true);
     expect(JSON.stringify(codedDonor)).not.toContain('Miller');
+    expect(JSON.stringify(codedDonor)).not.toContain('miller.private');
+    expect(JSON.stringify(codedDonor)).not.toContain('Confidential Oak');
 
     // Duplicate code is rejected case-insensitively
     expect(() =>
@@ -1094,11 +1116,12 @@ describe('DonorDatabase & Non-Profit Stewardship Logic', () => {
     expect(personalDonation.personal_delivery).toBe(true);
     expect(personalDonation.thank_you_status).toBe('Pending');
 
-    // Code listing reflects recorded gift count and total
+    // Code listing reflects recorded gift count, total, and last_donation_date
     const codeList = db.listAnonymousDonorCodes();
     expect(codeList).toHaveLength(1);
     expect(codeList[0].donation_count).toBe(1);
     expect(codeList[0].total_donated).toBe(2500);
+    expect(codeList[0].last_donation_date).toBe('2026-12-10');
 
     // 3. Printing the Personal Delivery letter records Delivery Method as 'Hand-Delivered'
     const printCount = db.recordPersonalDeliveryPrint([personalDonation.id]);
