@@ -20,6 +20,9 @@ import type {
   Donor,
   DonorInput,
   DonorRetentionRecord,
+  DonorStatus,
+  DonorTier,
+  DonorType,
   Fund,
   FundInput,
   GrantApplication,
@@ -46,6 +49,7 @@ import {
   computeSalutation,
   parseCsvString,
   parseCsvWithHeaders,
+  parsePersonOrCoupleName,
   parseSmartDonorCsvRow,
 } from '../shared/formatters';
 import { applyColumnMappingToRow } from '../shared/csvMapping';
@@ -387,13 +391,82 @@ export class DonorDatabase {
       CREATE TABLE IF NOT EXISTS anonymous_donor_codes (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         code TEXT NOT NULL UNIQUE COLLATE NOCASE,
-        donor_name TEXT NOT NULL,
+        donor_name TEXT NOT NULL DEFAULT '',
+        donor_type TEXT NOT NULL DEFAULT 'Individual',
+        donor_tier TEXT NOT NULL DEFAULT 'Standard',
+        status TEXT NOT NULL DEFAULT 'Active',
+        title TEXT NOT NULL DEFAULT '',
+        first_name TEXT NOT NULL DEFAULT '',
+        last_name TEXT NOT NULL DEFAULT '',
+        organization_name TEXT NOT NULL DEFAULT '',
+        email TEXT NOT NULL DEFAULT '',
+        phone TEXT NOT NULL DEFAULT '',
+        address_line1 TEXT NOT NULL DEFAULT '',
+        address_line2 TEXT NOT NULL DEFAULT '',
+        city TEXT NOT NULL DEFAULT '',
+        state TEXT NOT NULL DEFAULT '',
+        postal_code TEXT NOT NULL DEFAULT '',
+        country TEXT NOT NULL DEFAULT 'USA',
+        tags TEXT NOT NULL DEFAULT '',
         notes TEXT NOT NULL DEFAULT '',
         donor_id INTEGER REFERENCES donors(id) ON DELETE SET NULL,
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
     `);
+
+    // Auto-migrate existing anonymous_donor_codes table if created before full donor profile fields were added
+    const anonCols = this.db
+      .prepare('PRAGMA table_info(anonymous_donor_codes)')
+      .all() as Array<{ name: string }>;
+    const missingAnonCols: Array<[string, string]> = [
+      ['donor_type', "TEXT NOT NULL DEFAULT 'Individual'"],
+      ['donor_tier', "TEXT NOT NULL DEFAULT 'Standard'"],
+      ['status', "TEXT NOT NULL DEFAULT 'Active'"],
+      ['title', "TEXT NOT NULL DEFAULT ''"],
+      ['first_name', "TEXT NOT NULL DEFAULT ''"],
+      ['last_name', "TEXT NOT NULL DEFAULT ''"],
+      ['organization_name', "TEXT NOT NULL DEFAULT ''"],
+      ['email', "TEXT NOT NULL DEFAULT ''"],
+      ['phone', "TEXT NOT NULL DEFAULT ''"],
+      ['address_line1', "TEXT NOT NULL DEFAULT ''"],
+      ['address_line2', "TEXT NOT NULL DEFAULT ''"],
+      ['city', "TEXT NOT NULL DEFAULT ''"],
+      ['state', "TEXT NOT NULL DEFAULT ''"],
+      ['postal_code', "TEXT NOT NULL DEFAULT ''"],
+      ['country', "TEXT NOT NULL DEFAULT 'USA'"],
+      ['tags', "TEXT NOT NULL DEFAULT ''"],
+    ];
+    let addedAnonProfileCols = false;
+    for (const [colName, colDef] of missingAnonCols) {
+      if (!anonCols.some((c) => c.name === colName)) {
+        this.db.exec(`ALTER TABLE anonymous_donor_codes ADD COLUMN ${colName} ${colDef};`);
+        addedAnonProfileCols = true;
+      }
+    }
+    if (addedAnonProfileCols) {
+      const legacyRows = this.db
+        .prepare(
+          `SELECT id, donor_name FROM anonymous_donor_codes
+           WHERE TRIM(first_name) = '' AND TRIM(last_name) = '' AND TRIM(organization_name) = '' AND TRIM(donor_name) != ''`
+        )
+        .all() as Array<{ id: number; donor_name: string }>;
+      const backfillStmt = this.db.prepare(
+        `UPDATE anonymous_donor_codes
+         SET title = ?, first_name = ?, last_name = ?, donor_type = ?
+         WHERE id = ?`
+      );
+      for (const lr of legacyRows) {
+        const parsed = parsePersonOrCoupleName(lr.donor_name);
+        backfillStmt.run(
+          parsed.title,
+          parsed.firstName || lr.donor_name,
+          parsed.lastName,
+          parsed.isHousehold ? 'Household' : 'Individual',
+          lr.id
+        );
+      }
+    }
 
     // Auto-migrate existing donations table if created before personal_delivery was added
     const donationCols = this.db
@@ -3594,15 +3667,36 @@ export class DonorDatabase {
       if (Array.isArray(parsed.anonymousDonorCodes)) {
         for (const ac of parsed.anonymousDonorCodes as AnonymousDonorCode[]) {
           const cleanCode = String(ac.code || '').trim();
-          const cleanName = String(ac.donor_name || '').trim();
-          if (!cleanCode || !cleanName) continue;
+          const hasIdentity = Boolean(
+            String(ac.donor_name || '').trim() ||
+              String(ac.first_name || '').trim() ||
+              String(ac.last_name || '').trim() ||
+              String(ac.organization_name || '').trim()
+          );
+          if (!cleanCode || !hasIdentity) continue;
           const exists = this.db
             .prepare('SELECT id FROM anonymous_donor_codes WHERE LOWER(code) = LOWER(?)')
             .get(cleanCode) as { id?: number } | undefined;
           if (!exists?.id) {
             this.createAnonymousDonorCode({
               code: cleanCode,
-              donor_name: cleanName,
+              donor_name: ac.donor_name,
+              donor_type: ac.donor_type,
+              donor_tier: ac.donor_tier,
+              status: ac.status,
+              title: ac.title,
+              first_name: ac.first_name,
+              last_name: ac.last_name,
+              organization_name: ac.organization_name,
+              email: ac.email,
+              phone: ac.phone,
+              address_line1: ac.address_line1,
+              address_line2: ac.address_line2,
+              city: ac.city,
+              state: ac.state,
+              postal_code: ac.postal_code,
+              country: ac.country,
+              tags: ac.tags,
               notes: ac.notes || '',
             });
           }
@@ -3648,19 +3742,32 @@ export class DonorDatabase {
 
   // ==================== ANONYMOUS DONOR CODE MAPPINGS (ADMIN ONLY) ====================
 
-  private ensureCodedAnonymousDonorRecord(code: string, existingDonorId?: number | null): number {
+  private ensureCodedAnonymousDonorRecord(
+    code: string,
+    existingDonorId?: number | null,
+    meta?: { donor_type?: DonorType; donor_tier?: DonorTier; status?: DonorStatus }
+  ): number {
     const cleanCode = code.trim();
+    const donorType: DonorType = meta?.donor_type || 'Individual';
+    const donorTier: DonorTier = meta?.donor_tier || 'Standard';
+    const donorStatus: DonorStatus = meta?.status || 'Active';
+
     if (existingDonorId) {
       const curr = this.getDonor(existingDonorId);
       if (curr) {
         this.db
           .prepare(
             `UPDATE donors
-             SET first_name = ?, last_name = '', organization_name = '', envelope_name = ?, salutation = '',
+             SET donor_type = ?, donor_tier = ?, status = ?,
+                 title = '', first_name = ?, last_name = '', organization_name = '',
+                 envelope_name = ?, salutation = '',
+                 email = '', phone = '', alt_phone = '',
+                 address_line1 = '', address_line2 = '', city = '', state = '', postal_code = '',
+                 opt_in_mail = 0, opt_in_email = 0, preferred_contact = 'Do Not Contact',
                  is_anonymous_default = 1, updated_at = datetime('now')
              WHERE id = ?`
           )
-          .run(cleanCode, cleanCode, existingDonorId);
+          .run(donorType, donorTier, donorStatus, cleanCode, cleanCode, existingDonorId);
         return existingDonorId;
       }
     }
@@ -3676,11 +3783,20 @@ export class DonorDatabase {
       .get(cleanCode, cleanCode, cleanCode) as { id?: number } | undefined;
 
     if (match?.id) {
-      return Number(match.id);
+      const matchedId = Number(match.id);
+      this.db
+        .prepare(
+          `UPDATE donors
+           SET donor_type = ?, donor_tier = ?, status = ?,
+               is_anonymous_default = 1, updated_at = datetime('now')
+           WHERE id = ?`
+        )
+        .run(donorType, donorTier, donorStatus, matchedId);
+      return matchedId;
     }
 
     const created = this.createDonor({
-      donor_type: 'Individual',
+      donor_type: donorType,
       title: '',
       first_name: cleanCode,
       last_name: '',
@@ -3702,19 +3818,88 @@ export class DonorDatabase {
       is_anonymous_default: true,
       employer: '',
       matching_gift_eligible: false,
-      donor_tier: 'Standard',
+      donor_tier: donorTier,
       tags: 'Coded Anonymous',
-      status: 'Active',
+      status: donorStatus,
       notes: '',
     });
     return created.id;
   }
 
+  private computeAnonymousConfidentialName(fields: {
+    donor_name?: string;
+    donor_type?: DonorType;
+    title?: string;
+    first_name?: string;
+    last_name?: string;
+    organization_name?: string;
+  }): string {
+    const first = (fields.first_name || '').trim();
+    const last = (fields.last_name || '').trim();
+    const org = (fields.organization_name || '').trim();
+    const title = (fields.title || '').trim();
+    if (first || last || org) {
+      const base = computeDonorDisplayName({
+        donor_type: fields.donor_type,
+        title,
+        first_name: first,
+        last_name: last,
+        organization_name: org,
+      });
+      if (
+        title &&
+        (fields.donor_type === 'Individual' ||
+          fields.donor_type === 'Household' ||
+          !fields.donor_type) &&
+        !org &&
+        !base.toLowerCase().startsWith(title.toLowerCase())
+      ) {
+        return `${title} ${base}`.trim();
+      }
+      return base;
+    }
+    return (fields.donor_name || '').trim();
+  }
+
   private mapAnonymousDonorCodeRow(row: Record<string, unknown>): AnonymousDonorCode {
+    const donorType = (String(row.donor_type || 'Individual') as DonorType) || 'Individual';
+    const donorTier = (String(row.donor_tier || 'Standard') as DonorTier) || 'Standard';
+    const status = (String(row.status || 'Active') as DonorStatus) || 'Active';
+    const title = String(row.title || '');
+    const firstName = String(row.first_name || '');
+    const lastName = String(row.last_name || '');
+    const orgName = String(row.organization_name || '');
+    const storedDonorName = String(row.donor_name || '');
+    const displayName =
+      this.computeAnonymousConfidentialName({
+        donor_name: storedDonorName,
+        donor_type: donorType,
+        title,
+        first_name: firstName,
+        last_name: lastName,
+        organization_name: orgName,
+      }) || storedDonorName;
+
     return {
       id: Number(row.id),
       code: String(row.code || ''),
-      donor_name: String(row.donor_name || ''),
+      donor_name: displayName,
+      donor_type: donorType,
+      donor_tier: donorTier,
+      status,
+      title,
+      first_name: firstName,
+      last_name: lastName,
+      organization_name: orgName,
+      email: String(row.email || ''),
+      phone: String(row.phone || ''),
+      address_line1: String(row.address_line1 || ''),
+      address_line2: String(row.address_line2 || ''),
+      city: String(row.city || ''),
+      state: String(row.state || ''),
+      postal_code: String(row.postal_code || ''),
+      country: String(row.country || 'USA') || 'USA',
+      tags: String(row.tags || ''),
       notes: String(row.notes || ''),
       donor_id:
         row.donor_id !== null && row.donor_id !== undefined && Number(row.donor_id) > 0
@@ -3722,8 +3907,10 @@ export class DonorDatabase {
           : null,
       created_at: String(row.created_at || ''),
       updated_at: String(row.updated_at || ''),
+      display_name: displayName,
       donation_count: Number(row.donation_count || 0),
       total_donated: Number(row.total_donated || 0),
+      last_donation_date: row.last_donation_date ? String(row.last_donation_date) : null,
     };
   }
 
@@ -3731,15 +3918,10 @@ export class DonorDatabase {
     const rows = this.db
       .prepare(
         `SELECT
-           adc.id,
-           adc.code,
-           adc.donor_name,
-           adc.notes,
-           adc.donor_id,
-           adc.created_at,
-           adc.updated_at,
+           adc.*,
            COUNT(dn.id) AS donation_count,
-           COALESCE(SUM(dn.amount), 0) AS total_donated
+           COALESCE(SUM(dn.amount), 0) AS total_donated,
+           MAX(dn.donation_date) AS last_donation_date
          FROM anonymous_donor_codes adc
          LEFT JOIN donations dn ON dn.donor_id = adc.donor_id
          GROUP BY adc.id
@@ -3753,15 +3935,10 @@ export class DonorDatabase {
     const row = this.db
       .prepare(
         `SELECT
-           adc.id,
-           adc.code,
-           adc.donor_name,
-           adc.notes,
-           adc.donor_id,
-           adc.created_at,
-           adc.updated_at,
+           adc.*,
            COUNT(dn.id) AS donation_count,
-           COALESCE(SUM(dn.amount), 0) AS total_donated
+           COALESCE(SUM(dn.amount), 0) AS total_donated,
+           MAX(dn.donation_date) AS last_donation_date
          FROM anonymous_donor_codes adc
          LEFT JOIN donations dn ON dn.donor_id = adc.donor_id
          WHERE adc.id = ?
@@ -3773,14 +3950,40 @@ export class DonorDatabase {
 
   public createAnonymousDonorCode(input: AnonymousDonorCodeInput): AnonymousDonorCode {
     const code = (input.code || '').trim();
-    const donorName = (input.donor_name || '').trim();
-    const notes = (input.notes || '').trim();
     if (!code) {
-      throw new Error('Special code is required.');
+      throw new Error('Anonymous Code is required.');
     }
+    const donorType: DonorType = input.donor_type || 'Individual';
+    const donorTier: DonorTier = input.donor_tier || 'Standard';
+    const status: DonorStatus = input.status || 'Active';
+    let title = (input.title || '').trim();
+    let firstName = (input.first_name || '').trim();
+    let lastName = (input.last_name || '').trim();
+    const orgName = (input.organization_name || '').trim();
+    const rawFallbackName = (input.donor_name || '').trim();
+
+    if (!firstName && !lastName && !orgName && rawFallbackName) {
+      const parsed = parsePersonOrCoupleName(rawFallbackName);
+      title = title || parsed.title;
+      firstName = parsed.firstName || rawFallbackName;
+      lastName = parsed.lastName;
+    }
+
+    const donorName = this.computeAnonymousConfidentialName({
+      donor_name: rawFallbackName,
+      donor_type: donorType,
+      title,
+      first_name: firstName,
+      last_name: lastName,
+      organization_name: orgName,
+    });
+
     if (!donorName) {
-      throw new Error('Anonymous donor name is required.');
+      throw new Error(
+        'Please enter a First Name, Last Name, or Organization Name for this anonymous donor.'
+      );
     }
+
     const dup = this.db
       .prepare('SELECT id FROM anonymous_donor_codes WHERE LOWER(code) = LOWER(?)')
       .get(code) as { id?: number } | undefined;
@@ -3788,13 +3991,42 @@ export class DonorDatabase {
       throw new Error(`Code "${code}" is already mapped to an anonymous donor.`);
     }
 
-    const donorId = this.ensureCodedAnonymousDonorRecord(code);
+    const donorId = this.ensureCodedAnonymousDonorRecord(code, null, {
+      donor_type: donorType,
+      donor_tier: donorTier,
+      status,
+    });
     const res = this.db
       .prepare(
-        `INSERT INTO anonymous_donor_codes (code, donor_name, notes, donor_id)
-         VALUES (?, ?, ?, ?)`
+        `INSERT INTO anonymous_donor_codes (
+           code, donor_name, donor_type, donor_tier, status,
+           title, first_name, last_name, organization_name,
+           email, phone, address_line1, address_line2, city, state, postal_code, country,
+           tags, notes, donor_id
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(code, donorName, notes, donorId);
+      .run(
+        code,
+        donorName,
+        donorType,
+        donorTier,
+        status,
+        title,
+        firstName,
+        lastName,
+        orgName,
+        (input.email || '').trim(),
+        (input.phone || '').trim(),
+        (input.address_line1 || '').trim(),
+        (input.address_line2 || '').trim(),
+        (input.city || '').trim(),
+        (input.state || '').trim(),
+        (input.postal_code || '').trim(),
+        (input.country || 'USA').trim() || 'USA',
+        (input.tags || '').trim(),
+        (input.notes || '').trim(),
+        donorId
+      );
     return this.getAnonymousDonorCode(Number(res.lastInsertRowid))!;
   }
 
@@ -3807,15 +4039,39 @@ export class DonorDatabase {
       throw new Error(`Anonymous donor code #${id} not found.`);
     }
     const nextCode = input.code !== undefined ? input.code.trim() : existing.code;
-    const nextDonorName =
-      input.donor_name !== undefined ? input.donor_name.trim() : existing.donor_name;
-    const nextNotes = input.notes !== undefined ? input.notes.trim() : existing.notes;
     if (!nextCode) {
-      throw new Error('Special code is required.');
+      throw new Error('Anonymous Code is required.');
     }
+    const donorType: DonorType = input.donor_type ?? existing.donor_type;
+    const donorTier: DonorTier = input.donor_tier ?? existing.donor_tier;
+    const status: DonorStatus = input.status ?? existing.status;
+    const title = input.title !== undefined ? input.title.trim() : existing.title;
+    const firstName =
+      input.first_name !== undefined ? input.first_name.trim() : existing.first_name;
+    const lastName =
+      input.last_name !== undefined ? input.last_name.trim() : existing.last_name;
+    const orgName =
+      input.organization_name !== undefined
+        ? input.organization_name.trim()
+        : existing.organization_name;
+    const rawFallbackName =
+      input.donor_name !== undefined ? input.donor_name.trim() : existing.donor_name;
+
+    const nextDonorName = this.computeAnonymousConfidentialName({
+      donor_name: rawFallbackName,
+      donor_type: donorType,
+      title,
+      first_name: firstName,
+      last_name: lastName,
+      organization_name: orgName,
+    });
+
     if (!nextDonorName) {
-      throw new Error('Anonymous donor name is required.');
+      throw new Error(
+        'Please enter a First Name, Last Name, or Organization Name for this anonymous donor.'
+      );
     }
+
     const dup = this.db
       .prepare('SELECT id FROM anonymous_donor_codes WHERE LOWER(code) = LOWER(?) AND id != ?')
       .get(nextCode, id) as { id?: number } | undefined;
@@ -3823,14 +4079,44 @@ export class DonorDatabase {
       throw new Error(`Code "${nextCode}" is already mapped to another anonymous donor.`);
     }
 
-    const donorId = this.ensureCodedAnonymousDonorRecord(nextCode, existing.donor_id);
+    const donorId = this.ensureCodedAnonymousDonorRecord(nextCode, existing.donor_id, {
+      donor_type: donorType,
+      donor_tier: donorTier,
+      status,
+    });
     this.db
       .prepare(
         `UPDATE anonymous_donor_codes
-         SET code = ?, donor_name = ?, notes = ?, donor_id = ?, updated_at = datetime('now')
+         SET code = ?, donor_name = ?, donor_type = ?, donor_tier = ?, status = ?,
+             title = ?, first_name = ?, last_name = ?, organization_name = ?,
+             email = ?, phone = ?, address_line1 = ?, address_line2 = ?,
+             city = ?, state = ?, postal_code = ?, country = ?,
+             tags = ?, notes = ?, donor_id = ?, updated_at = datetime('now')
          WHERE id = ?`
       )
-      .run(nextCode, nextDonorName, nextNotes, donorId, id);
+      .run(
+        nextCode,
+        nextDonorName,
+        donorType,
+        donorTier,
+        status,
+        title,
+        firstName,
+        lastName,
+        orgName,
+        input.email !== undefined ? input.email.trim() : existing.email,
+        input.phone !== undefined ? input.phone.trim() : existing.phone,
+        input.address_line1 !== undefined ? input.address_line1.trim() : existing.address_line1,
+        input.address_line2 !== undefined ? input.address_line2.trim() : existing.address_line2,
+        input.city !== undefined ? input.city.trim() : existing.city,
+        input.state !== undefined ? input.state.trim() : existing.state,
+        input.postal_code !== undefined ? input.postal_code.trim() : existing.postal_code,
+        input.country !== undefined ? input.country.trim() || 'USA' : existing.country || 'USA',
+        input.tags !== undefined ? input.tags.trim() : existing.tags,
+        input.notes !== undefined ? input.notes.trim() : existing.notes,
+        donorId,
+        id
+      );
     return this.getAnonymousDonorCode(id)!;
   }
 

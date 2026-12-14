@@ -488,17 +488,51 @@ export interface AnonymousDonorCode {
   id: number;
   code: string;
   donor_name: string;
+  donor_type: DonorType;
+  donor_tier: DonorTier;
+  status: DonorStatus;
+  title: string;
+  first_name: string;
+  last_name: string;
+  organization_name: string;
+  email: string;
+  phone: string;
+  address_line1: string;
+  address_line2: string;
+  city: string;
+  state: string;
+  postal_code: string;
+  country: string;
+  tags: string;
   notes: string;
   donor_id: number | null;
   created_at: string;
   updated_at: string;
+  display_name?: string;
   donation_count?: number;
   total_donated?: number;
+  last_donation_date?: string | null;
 }
 
 export interface AnonymousDonorCodeInput {
   code: string;
-  donor_name: string;
+  donor_name?: string;
+  donor_type?: DonorType;
+  donor_tier?: DonorTier;
+  status?: DonorStatus;
+  title?: string;
+  first_name?: string;
+  last_name?: string;
+  organization_name?: string;
+  email?: string;
+  phone?: string;
+  address_line1?: string;
+  address_line2?: string;
+  city?: string;
+  state?: string;
+  postal_code?: string;
+  country?: string;
+  tags?: string;
   notes?: string;
 }
 
@@ -636,6 +670,7 @@ export type AppView =
   | 'appearance'
   | 'settings'
   | 'admin'
+  | 'anonymous-codes'
   | 'csv-mapper';
 
 export type MenuCommand =
