@@ -644,3 +644,84 @@ export function parseSmartDonorCsvRow(r: Record<string, string>): {
     notes,
   };
 }
+
+function extractLeadingLetterInitial(value: string | undefined | null): string {
+  const match = String(value || '')
+    .trim()
+    .match(/[A-Za-z]/);
+  return match ? match[0].toUpperCase() : '';
+}
+
+/**
+ * Computes the default Anonymous Code using the scheme "ANON-FL01",
+ * where F = First Name initial, L = Last Name initial, and 01 = 2-digit
+ * leading-zero count of anonymous donors sharing those initials.
+ * Returns '' until both a First Name initial and Last Name initial are present.
+ */
+export function computeDefaultAnonymousCode(
+  firstName: string | undefined | null,
+  lastName: string | undefined | null,
+  existingEntries: ReadonlyArray<{
+    id?: number | null;
+    code?: string | null;
+    first_name?: string | null;
+    last_name?: string | null;
+  }>,
+  excludeId?: number | null
+): string {
+  const firstInitial = extractLeadingLetterInitial(firstName);
+  const lastInitial = extractLeadingLetterInitial(lastName);
+  if (!firstInitial || !lastInitial) {
+    return '';
+  }
+
+  const initials = `${firstInitial}${lastInitial}`;
+  const prefix = `ANON-${initials}`;
+  const codePattern = new RegExp(`^ANON-${initials}(\\d+)$`, 'i');
+
+  let sameInitialsCount = 0;
+  let maxSuffix = 0;
+  const usedCodesUpper = new Set<string>();
+
+  for (const entry of existingEntries) {
+    if (
+      excludeId !== undefined &&
+      excludeId !== null &&
+      entry.id !== undefined &&
+      entry.id !== null &&
+      entry.id === excludeId
+    ) {
+      continue;
+    }
+
+    const rawCode = String(entry.code || '').trim();
+    if (rawCode) {
+      usedCodesUpper.add(rawCode.toUpperCase());
+    }
+
+    const entryFirstInitial = extractLeadingLetterInitial(entry.first_name);
+    const entryLastInitial = extractLeadingLetterInitial(entry.last_name);
+    const codeMatch = rawCode.match(codePattern);
+
+    if (codeMatch) {
+      const parsedNum = Number(codeMatch[1]);
+      if (Number.isFinite(parsedNum) && parsedNum > maxSuffix) {
+        maxSuffix = parsedNum;
+      }
+    }
+
+    if (
+      (entryFirstInitial === firstInitial && entryLastInitial === lastInitial) ||
+      Boolean(codeMatch)
+    ) {
+      sameInitialsCount += 1;
+    }
+  }
+
+  let nextNum = Math.max(sameInitialsCount + 1, maxSuffix + 1);
+  while (usedCodesUpper.has(`${prefix}${String(nextNum).padStart(2, '0')}`)) {
+    nextNum += 1;
+  }
+
+  return `${prefix}${String(nextNum).padStart(2, '0')}`;
+}

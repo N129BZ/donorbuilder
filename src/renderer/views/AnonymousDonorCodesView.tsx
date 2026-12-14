@@ -19,7 +19,11 @@ import type {
   DonorType,
   OrgSettings,
 } from '../../shared/types';
-import { formatCurrency, formatDateDisplay } from '../../shared/formatters';
+import {
+  computeDefaultAnonymousCode,
+  formatCurrency,
+  formatDateDisplay,
+} from '../../shared/formatters';
 import { api } from '../api';
 import {
   ConfirmModal,
@@ -69,6 +73,7 @@ export const AnonymousDonorCodesView: React.FC<{
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [codeManuallyEdited, setCodeManuallyEdited] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<AnonSortKey>('name');
@@ -93,13 +98,30 @@ export const AnonymousDonorCodesView: React.FC<{
     loadEntries();
   }, [loadEntries]);
 
+  const suggestedCode = computeDefaultAnonymousCode(
+    form.first_name,
+    form.last_name,
+    entries,
+    editingId
+  );
+
+  useEffect(() => {
+    if (!codeManuallyEdited && editingId === null) {
+      setForm((prev) =>
+        prev.code === suggestedCode ? prev : { ...prev, code: suggestedCode }
+      );
+    }
+  }, [suggestedCode, codeManuallyEdited, editingId]);
+
   const resetForm = () => {
     setEditingId(null);
+    setCodeManuallyEdited(false);
     setForm(emptyForm);
   };
 
   const startEdit = (entry: AnonymousDonorCode) => {
     setEditingId(entry.id);
+    setCodeManuallyEdited(Boolean((entry.code || '').trim()));
     setForm({
       code: entry.code || '',
       donor_type: entry.donor_type || 'Individual',
@@ -282,21 +304,133 @@ export const AnonymousDonorCodesView: React.FC<{
         </div>
 
         <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
-          {/* Row 1: Anonymous Code, Donor Type, Stewardship Tier, Status */}
+          {/* Row 1: Title, First Name, Last Name, Organization Name */}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div className="sm:col-span-2">
+              <label htmlFor="anon-title" className={labelCls}>
+                Title
+              </label>
+              <input
+                id="anon-title"
+                type="text"
+                className={inputCls}
+                placeholder="Mr./Dr."
+                value={form.title}
+                onChange={(e) => setForm({ ...form, title: e.target.value })}
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <label htmlFor="anon-first-name" className={labelCls}>
+                First Name
+              </label>
+              <input
+                id="anon-first-name"
+                type="text"
+                className={inputCls}
+                placeholder="First name(s)"
+                value={form.first_name}
+                onChange={(e) => {
+                  const nextFirst = e.target.value;
+                  setForm((prev) => ({
+                    ...prev,
+                    first_name: nextFirst,
+                    code: codeManuallyEdited
+                      ? prev.code
+                      : computeDefaultAnonymousCode(
+                          nextFirst,
+                          prev.last_name,
+                          entries,
+                          editingId
+                        ),
+                  }));
+                }}
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <label htmlFor="anon-last-name" className={labelCls}>
+                Last Name
+              </label>
+              <input
+                id="anon-last-name"
+                type="text"
+                className={inputCls}
+                placeholder="Last name"
+                value={form.last_name}
+                onChange={(e) => {
+                  const nextLast = e.target.value;
+                  setForm((prev) => ({
+                    ...prev,
+                    last_name: nextLast,
+                    code: codeManuallyEdited
+                      ? prev.code
+                      : computeDefaultAnonymousCode(
+                          prev.first_name,
+                          nextLast,
+                          entries,
+                          editingId
+                        ),
+                  }));
+                }}
+              />
+            </div>
+            <div className="sm:col-span-4">
+              <label htmlFor="anon-org-name" className={labelCls}>
+                Organization Name
+              </label>
+              <input
+                id="anon-org-name"
+                type="text"
+                className={inputCls}
+                placeholder="For corporate or foundation donors"
+                value={form.organization_name}
+                onChange={(e) =>
+                  setForm({ ...form, organization_name: e.target.value })
+                }
+              />
+            </div>
+          </div>
+
+          {/* Row 2: Anonymous Code *, Donor Type, Stewardship Tier, Status */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div>
-              <label htmlFor="anon-code-input" className={labelCls}>
-                Anonymous Code *
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label htmlFor="anon-code-input" className="block text-xs font-semibold text-slate-700">
+                  Anonymous Code *
+                </label>
+                {suggestedCode &&
+                  form.code.trim().toUpperCase() !== suggestedCode.toUpperCase() && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCodeManuallyEdited(false);
+                        setForm((prev) => ({ ...prev, code: suggestedCode }));
+                      }}
+                      className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 hover:underline"
+                      title={`Set code to default ${suggestedCode}`}
+                    >
+                      Use {suggestedCode}
+                    </button>
+                  )}
+              </div>
               <input
                 id="anon-code-input"
                 type="text"
                 required
                 maxLength={40}
                 className={`${inputCls} font-mono font-semibold`}
-                placeholder="e.g., ANON-001"
+                placeholder="e.g., ANON-JD01"
                 value={form.code}
-                onChange={(e) => setForm({ ...form, code: e.target.value })}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setCodeManuallyEdited(true);
+                  setForm((prev) => ({ ...prev, code: val }));
+                }}
+                onBlur={() => {
+                  if (!form.code.trim() && suggestedCode) {
+                    setCodeManuallyEdited(false);
+                    setForm((prev) => ({ ...prev, code: suggestedCode }));
+                  }
+                }}
               />
             </div>
             <div>
@@ -355,64 +489,6 @@ export const AnonymousDonorCodesView: React.FC<{
                 <option value="Inactive">Inactive</option>
                 <option value="Deceased">Deceased</option>
               </select>
-            </div>
-          </div>
-
-          {/* Row 2: Title, First Name, Last Name, Organization Name */}
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-            <div className="sm:col-span-2">
-              <label htmlFor="anon-title" className={labelCls}>
-                Title
-              </label>
-              <input
-                id="anon-title"
-                type="text"
-                className={inputCls}
-                placeholder="Mr./Dr."
-                value={form.title}
-                onChange={(e) => setForm({ ...form, title: e.target.value })}
-              />
-            </div>
-            <div className="sm:col-span-3">
-              <label htmlFor="anon-first-name" className={labelCls}>
-                First Name
-              </label>
-              <input
-                id="anon-first-name"
-                type="text"
-                className={inputCls}
-                placeholder="First name(s)"
-                value={form.first_name}
-                onChange={(e) => setForm({ ...form, first_name: e.target.value })}
-              />
-            </div>
-            <div className="sm:col-span-3">
-              <label htmlFor="anon-last-name" className={labelCls}>
-                Last Name
-              </label>
-              <input
-                id="anon-last-name"
-                type="text"
-                className={inputCls}
-                placeholder="Last name"
-                value={form.last_name}
-                onChange={(e) => setForm({ ...form, last_name: e.target.value })}
-              />
-            </div>
-            <div className="sm:col-span-4">
-              <label htmlFor="anon-org-name" className={labelCls}>
-                Organization Name
-              </label>
-              <input
-                id="anon-org-name"
-                type="text"
-                className={inputCls}
-                placeholder="For corporate or foundation donors"
-                value={form.organization_name}
-                onChange={(e) =>
-                  setForm({ ...form, organization_name: e.target.value })
-                }
-              />
             </div>
           </div>
 

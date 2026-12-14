@@ -5,6 +5,7 @@ import path from 'node:path';
 import { DonorDatabase } from '../../src/server/database';
 import { seedDemoData } from '../../src/server/seed';
 import {
+  computeDefaultAnonymousCode,
   renderThankYouLetterBody,
   toCsvString,
   parseCsvString,
@@ -1199,5 +1200,27 @@ describe('DonorDatabase & Non-Profit Stewardship Logic', () => {
     expect(db.listAnonymousDonorCodes()).toHaveLength(0);
     // Underlying coded donor & donation history remain intact
     expect(db.getDonation(personalDonation.id)).not.toBeNull();
+  });
+
+  it('generates ANON-FL01 default anonymous codes from First and Last Name initials with sequential counts', () => {
+    expect(computeDefaultAnonymousCode('', 'Doe', [])).toBe('');
+    expect(computeDefaultAnonymousCode('John', '', [])).toBe('');
+    expect(computeDefaultAnonymousCode('John', 'Doe', [])).toBe('ANON-JD01');
+
+    const existing = [
+      { id: 1, code: 'ANON-JD01', first_name: 'John', last_name: 'Doe' },
+    ];
+    expect(computeDefaultAnonymousCode('Jeff', 'Dickerson', existing)).toBe('ANON-JD02');
+    expect(computeDefaultAnonymousCode('Alice', 'Smith', existing)).toBe('ANON-AS01');
+    // Editing entry #1 excludes itself from the count
+    expect(computeDefaultAnonymousCode('John', 'Doe', existing, 1)).toBe('ANON-JD01');
+
+    const nineJd = Array.from({ length: 9 }, (_, i) => ({
+      id: i + 1,
+      code: `ANON-JD${String(i + 1).padStart(2, '0')}`,
+      first_name: 'Jane',
+      last_name: 'Davis',
+    }));
+    expect(computeDefaultAnonymousCode('James', 'Dean', nineJd)).toBe('ANON-JD10');
   });
 });
