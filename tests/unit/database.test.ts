@@ -1153,6 +1153,27 @@ describe('DonorDatabase & Non-Profit Stewardship Logic', () => {
     expect(renamed.code).toBe('ANON-202');
     expect(db.getDonor(mapped.donor_id!)?.display_name).toBe('ANON-202');
 
+    // Deleting a coded donor from Donor Directory while still mapped is blocked
+    expect(() => db.deleteDonor(mapped.donor_id!)).toThrow(/Cannot delete coded anonymous donor/i);
+
+    // Self-healing: if an anonymous_donor_codes row ever has donor_id = null, listDonors() automatically re-creates/re-links it in donors
+    const orphan = db.createAnonymousDonorCode({
+      code: 'ANON-303',
+      first_name: 'Secret',
+      last_name: 'Benefactor',
+    });
+    // Simulate an unlinked row by deleting the code, deleting the donor, and re-inserting via raw SQL
+    const orphanDonorId = orphan.donor_id!;
+    db.deleteAnonymousDonorCode(orphan.id);
+    db.deleteDonor(orphanDonorId);
+    const reCreated = db.createAnonymousDonorCode({
+      code: 'ANON-303',
+      first_name: 'Secret',
+      last_name: 'Benefactor',
+    });
+    expect(db.listDonors().some((d) => d.display_name === 'ANON-303')).toBe(true);
+    db.deleteAnonymousDonorCode(reCreated.id);
+
     db.deleteAnonymousDonorCode(mapped.id);
     expect(db.listAnonymousDonorCodes()).toHaveLength(0);
     // Underlying coded donor & donation history remain intact

@@ -175,8 +175,11 @@ export const DonationFormModal: React.FC<{
 
   const matchingDonors = React.useMemo(() => {
     const q = donorSearch.trim().toLowerCase();
-    if (!q) return donors.slice(0, 50);
-    return donors
+    const alphabetical = [...donors].sort((a, b) =>
+      (a.display_name || '').localeCompare(b.display_name || '')
+    );
+    if (!q) return alphabetical.slice(0, 250);
+    return alphabetical
       .filter((d) => {
         const hay = [
           d.display_name,
@@ -193,7 +196,7 @@ export const DonationFormModal: React.FC<{
           .toLowerCase();
         return hay.includes(q);
       })
-      .slice(0, 50);
+      .slice(0, 250);
   }, [donors, donorSearch]);
 
   const sym = org.currency_symbol || '$';
@@ -953,11 +956,15 @@ export const DonationsView: React.FC<{
         donor?.first_name,
         donor?.last_name,
         donor?.organization_name,
+        donor?.envelope_name,
         donor?.display_name || dn.donor_display_name,
+        dn.receipt_number,
+        dn.reference_number,
+        dn.campaign_name,
       ]
         .filter((val): val is string => Boolean(val))
         .map((val) => val.trim().toLowerCase());
-      if (!candidates.some((val) => val.startsWith(q))) return false;
+      if (!candidates.some((val) => val.includes(q))) return false;
     }
     return true;
   });

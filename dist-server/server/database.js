@@ -445,6 +445,7 @@ class DonorDatabase {
             }
         }
         this.ensureDefaultAdminUser();
+        this.syncAnonymousDonorCodesWithDonors();
     }
     // ==================== ORGANIZATION SETTINGS ====================
     isDatabaseEmpty() {
@@ -715,6 +716,7 @@ class DonorDatabase {
         return donor;
     }
     listDonors(filters) {
+        this.syncAnonymousDonorCodesWithDonors();
         const yearStr = String(filters?.year || new Date().getFullYear());
         const startOfYear = `${yearStr}-01-01`;
         const endOfYear = `${yearStr}-12-31`;
@@ -808,6 +810,12 @@ class DonorDatabase {
         return this.getDonor(id);
     }
     deleteDonor(id) {
+        const mapped = this.db
+            .prepare('SELECT code FROM anonymous_donor_codes WHERE donor_id = ? LIMIT 1')
+            .get(id);
+        if (mapped?.code) {
+            throw new Error(`Cannot delete coded anonymous donor "${mapped.code}" from the Donor Directory while it is active in the Confidential Anonymous Donor Code Directory. Remove it there first if no longer needed.`);
+        }
         this.db.prepare('DELETE FROM donors WHERE id = ?').run(id);
     }
     importDonorsCsv(csvContent, columnMapping) {
@@ -2962,11 +2970,98 @@ class DonorDatabase {
         };
     }
     // ==================== ANONYMOUS DONOR CODE MAPPINGS (ADMIN ONLY) ====================
+    syncAnonymousDonorCodesWithDonors() {
+        const rows = this.db
+            .prepare(`SELECT
+           adc.id,
+           adc.code,
+           adc.donor_type,
+           adc.donor_tier,
+           adc.status,
+           adc.donor_id,
+           adc.email AS adc_email,
+           adc.phone AS adc_phone,
+           adc.address_line1 AS adc_addr1,
+           d.id AS linked_id,
+           d.first_name AS d_first,
+           d.last_name AS d_last,
+           d.organization_name AS d_org,
+           d.envelope_name AS d_env,
+           d.donor_type AS d_type,
+           d.donor_tier AS d_tier,
+           d.status AS d_status
+         FROM anonymous_donor_codes adc
+         LEFT JOIN donors d ON d.id = adc.donor_id`)
+            .all();
+        for (const r of rows) {
+            const adcId = Number(r.id);
+            const cleanCode = String(r.code || '').trim();
+            if (!cleanCode)
+                continue;
+            const rawStatus = String(r.status || 'Active');
+            const donorStatus = rawStatus === 'Inactive' || rawStatus === 'Deceased' ? rawStatus : 'Active';
+            const donorType = String(r.donor_type || 'Individual') || 'Individual';
+            const donorTier = String(r.donor_tier || 'Standard') || 'Standard';
+            const linkedId = r.linked_id ? Number(r.linked_id) : null;
+            const alreadySynced = linkedId !== null &&
+                String(r.d_first || '') === cleanCode &&
+                String(r.d_last || '') === '' &&
+                String(r.d_org || '') === '' &&
+                String(r.d_env || '') === cleanCode &&
+                String(r.d_type || 'Individual') === donorType &&
+                String(r.d_tier || 'Standard') === donorTier &&
+                String(r.d_status || 'Active') === donorStatus;
+            if (alreadySynced)
+                continue;
+            // If unlinked, check whether an existing donor row by code has contact/address details to rescue confidentially before scrubbing
+            if (!linkedId) {
+                const candidate = this.db
+                    .prepare(`SELECT id, email, phone, address_line1, address_line2, city, state, postal_code, country
+             FROM donors
+             WHERE LOWER(TRIM(envelope_name)) = LOWER(?)
+                OR (LOWER(TRIM(first_name)) = LOWER(?) AND TRIM(last_name) = '' AND TRIM(organization_name) = '')
+                OR LOWER(TRIM(organization_name)) = LOWER(?)
+             LIMIT 1`)
+                    .get(cleanCode, cleanCode, cleanCode);
+                if (candidate?.id) {
+                    if (!String(r.adc_addr1 || '').trim() &&
+                        String(candidate.address_line1 || '').trim()) {
+                        this.db
+                            .prepare(`UPDATE anonymous_donor_codes
+                 SET address_line1 = ?, address_line2 = ?, city = ?, state = ?, postal_code = ?, country = ?
+                 WHERE id = ?`)
+                            .run(String(candidate.address_line1 || ''), String(candidate.address_line2 || ''), String(candidate.city || ''), String(candidate.state || ''), String(candidate.postal_code || ''), String(candidate.country || 'USA') || 'USA', adcId);
+                    }
+                    if (!String(r.adc_email || '').trim() && String(candidate.email || '').trim()) {
+                        this.db
+                            .prepare('UPDATE anonymous_donor_codes SET email = ? WHERE id = ?')
+                            .run(String(candidate.email || ''), adcId);
+                    }
+                    if (!String(r.adc_phone || '').trim() && String(candidate.phone || '').trim()) {
+                        this.db
+                            .prepare('UPDATE anonymous_donor_codes SET phone = ? WHERE id = ?')
+                            .run(String(candidate.phone || ''), adcId);
+                    }
+                }
+            }
+            const syncedDonorId = this.ensureCodedAnonymousDonorRecord(cleanCode, linkedId, {
+                donor_type: donorType,
+                donor_tier: donorTier,
+                status: donorStatus,
+            });
+            if (syncedDonorId !== Number(r.donor_id || 0)) {
+                this.db
+                    .prepare('UPDATE anonymous_donor_codes SET donor_id = ? WHERE id = ?')
+                    .run(syncedDonorId, adcId);
+            }
+        }
+    }
     ensureCodedAnonymousDonorRecord(code, existingDonorId, meta) {
         const cleanCode = code.trim();
         const donorType = meta?.donor_type || 'Individual';
         const donorTier = meta?.donor_tier || 'Standard';
-        const donorStatus = meta?.status || 'Active';
+        const rawStatus = meta?.status || 'Active';
+        const donorStatus = rawStatus === 'Inactive' || rawStatus === 'Deceased' ? rawStatus : 'Active';
         if (existingDonorId) {
             const curr = this.getDonor(existingDonorId);
             if (curr) {
@@ -2996,9 +3091,14 @@ class DonorDatabase {
             this.db
                 .prepare(`UPDATE donors
            SET donor_type = ?, donor_tier = ?, status = ?,
+               title = '', first_name = ?, last_name = '', organization_name = '',
+               envelope_name = ?, salutation = '',
+               email = '', phone = '', alt_phone = '',
+               address_line1 = '', address_line2 = '', city = '', state = '', postal_code = '',
+               opt_in_mail = 0, opt_in_email = 0, preferred_contact = 'Do Not Contact',
                is_anonymous_default = 1, updated_at = datetime('now')
            WHERE id = ?`)
-                .run(donorType, donorTier, donorStatus, matchedId);
+                .run(donorType, donorTier, donorStatus, cleanCode, cleanCode, matchedId);
             return matchedId;
         }
         const created = this.createDonor({
@@ -3106,6 +3206,7 @@ class DonorDatabase {
         };
     }
     listAnonymousDonorCodes() {
+        this.syncAnonymousDonorCodesWithDonors();
         const rows = this.db
             .prepare(`SELECT
            adc.*,

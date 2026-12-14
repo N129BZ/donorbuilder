@@ -570,11 +570,12 @@ export const DonorsView: React.FC<{
         d.first_name,
         d.last_name,
         d.organization_name,
+        d.envelope_name,
         d.display_name,
       ]
         .filter((val): val is string => Boolean(val))
         .map((val) => val.trim().toLowerCase());
-      if (!candidates.some((val) => val.startsWith(q))) return false;
+      if (!candidates.some((val) => val.includes(q))) return false;
     }
     return true;
   });
