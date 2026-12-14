@@ -19,7 +19,7 @@ Built on **Express 5 + Node.js + SQLite (`node:sqlite`) + React 19 + TypeScript 
 2. **Donor Stewardship, Confidential Anonymous Codes & Custom Community Directory**
    - Track Individual, Household/Couple, Business, Foundation, Organization, and Civic/Religious supporters with envelope names, salutations, contact preferences, matching-gift eligibility, stewardship tiers, tags, and notes.
    - **Confidential Anonymous Donor Code Directory (Admin-Only)**: Dedicated administrator-only view linking confidential real names, mailing addresses, and stewardship notes to anonymous ledger codes while exposing **only** the anonymous code in the public **Donors Directory** (with automatic two-way `Tier / Type` and `Status` syncing).
-   - **Automatic `ANON-FL01` Code Generation**: Entering an anonymous donor's First and Last Name automatically defaults their code to `ANON-<FirstInitial><LastInitial><01>` with a sequential leading-zero count for matching initials (e.g., `ANON-JD01` for *John Doe*, `ANON-JD02` for *Jeff Dickerson*).
+   - **Automatic `ANON-FL01` Code Generation**: Entering an anonymous donor's First and Last Name automatically defaults their code to `ANON-<FirstInitial><LastInitial><01>` with a sequential leading-zero count for matching initials (e.g., `ANON-JD01` for *John Doe*, `ANON-JD02` for *James Doe*).
    - **Customizable Community Directory**: Maintain a separate outreach directory (Chamber members, civic partners, volunteers, media) with one-click promotion to Donor and an administrator-configurable directory title in **Admin Console**.
    - **Interactive CSV Field Mapper**: Import Donors, Donations, Grants, and Community Contacts with automatic header matching, sample row previews, and custom column mapping.
 
