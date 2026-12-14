@@ -163,16 +163,16 @@ export const LetterDocumentLayout: React.FC<{
           </div>
         )}
 
-        <div className="border-b-2 border-emerald-700 pb-4 flex justify-between items-start gap-4">
-          <div>
+        <div className="border-b-2 border-emerald-700 pb-4 flex justify-between items-start gap-6 sm:gap-8">
+          <div className="min-w-0 flex-1">
             <h2 className="text-[1.5em] font-bold text-emerald-900 leading-tight">{org.org_name}</h2>
             {(headerSubtitle || org.tagline) && (
-              <p className="text-[0.9em] font-semibold uppercase tracking-wider text-slate-600 mt-0.5">
+              <p className="max-w-[42em] text-[0.9em] font-semibold uppercase tracking-wider leading-snug text-slate-600 mt-1">
                 {headerSubtitle || org.tagline}
               </p>
             )}
           </div>
-          <div className="text-right text-slate-600 space-y-0.5">
+          <div className="text-right text-slate-600 space-y-0.5 shrink-0 whitespace-nowrap">
             {headerLines.map((line, i) => (
               <div key={i} className={line.startsWith('EIN:') ? 'font-semibold' : undefined}>
                 {line}
