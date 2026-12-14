@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   Users,
@@ -22,11 +22,13 @@ import {
   Moon,
   Menu,
   X,
+  Palette,
 } from 'lucide-react';
 import type {
   AdminStatus,
   AppUser,
   AppView,
+  ColorMode,
   CommunityContact,
   CommunityContactInput,
   CsvImportTarget,
@@ -46,12 +48,16 @@ import type {
   GrantPaymentInput,
   ImportSummary,
   OrgSettings,
+  SidebarTheme,
+  TableHeaderTheme,
   ThankYouMethod,
+  UserThemePreferences,
 } from '../shared/types';
 import { toCsvString } from '../shared/formatters';
 import { api, AppInfo } from './api';
-import { Modal, ToastMessage, ToastStack } from './components/ui';
+import { getSidebarStyleVars, Modal, ToastMessage, ToastStack } from './components/ui';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
+import { UserAppearanceModal } from './components/UserAppearanceModal';
 import { ImportCenterModal } from './components/ImportCenterModal';
 import { WelcomeOnboardingView } from './views/WelcomeOnboardingView';
 import { LoginView } from './views/LoginView';
@@ -122,6 +128,7 @@ const fallbackOrg: OrgSettings = {
 export const App: React.FC = () => {
   const [authChecked, setAuthChecked] = useState(false);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [initialLoaded, setInitialLoaded] = useState(false);
   const [currentUser, setCurrentUser] = useState<AppUser | null>(null);
   const [view, setView] = useState<AppView>('dashboard');
@@ -134,7 +141,6 @@ export const App: React.FC = () => {
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [zoomFactor, setZoomFactor] = useState<number>(1.0);
-  const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [donors, setDonors] = useState<Donor[]>([]);
   const [donations, setDonations] = useState<Donation[]>([]);
   const [funds, setFunds] = useState<Fund[]>([]);
@@ -224,7 +230,10 @@ export const App: React.FC = () => {
           prev.display_name === userData.display_name &&
           prev.role === userData.role &&
           prev.active === userData.active &&
-          Boolean(prev.must_change_password) === Boolean(userData.must_change_password)
+          Boolean(prev.must_change_password) === Boolean(userData.must_change_password) &&
+          prev.color_mode === userData.color_mode &&
+          prev.table_header_theme === userData.table_header_theme &&
+          prev.sidebar_theme === userData.sidebar_theme
         ) {
           return prev;
         }
@@ -262,7 +271,10 @@ export const App: React.FC = () => {
           prev.display_name === userData.display_name &&
           prev.role === userData.role &&
           prev.active === userData.active &&
-          Boolean(prev.must_change_password) === Boolean(userData.must_change_password)
+          Boolean(prev.must_change_password) === Boolean(userData.must_change_password) &&
+          prev.color_mode === userData.color_mode &&
+          prev.table_header_theme === userData.table_header_theme &&
+          prev.sidebar_theme === userData.sidebar_theme
         ) {
           return prev;
         }
@@ -300,25 +312,48 @@ export const App: React.FC = () => {
     return unsubDb;
   }, [readyUsername, refreshAll]);
 
+  const activeColorMode: ColorMode =
+    currentUser && !currentUser.must_change_password && currentUser.color_mode === 'dark'
+      ? 'dark'
+      : 'light';
+  const activeSidebarTheme: SidebarTheme = currentUser?.sidebar_theme || 'slate-dark';
+  const activeTableHeaderTheme: TableHeaderTheme =
+    currentUser?.table_header_theme || 'emerald';
+
+  const userScopedOrg = useMemo<OrgSettings>(
+    () => ({
+      ...org,
+      table_header_theme: activeTableHeaderTheme,
+    }),
+    [org, activeTableHeaderTheme]
+  );
+
   useEffect(() => {
     api.getZoomFactor().then(setZoomFactor).catch(() => { });
-    api.getTheme().then(setTheme).catch(() => { });
     return api.onZoomChanged(setZoomFactor);
   }, []);
 
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', theme === 'dark');
-  }, [theme]);
+    document.documentElement.classList.toggle('dark', activeColorMode === 'dark');
+  }, [activeColorMode]);
+
+  const handleUpdateUserPreferences = useCallback(
+    async (prefs: UserThemePreferences) => {
+      setCurrentUser((prev) => (prev ? { ...prev, ...prefs } : prev));
+      try {
+        const saved = await api.updateUserPreferences(prefs);
+        setCurrentUser(saved);
+      } catch (err) {
+        notify('error', `Failed to save theme preference: ${(err as Error).message}`);
+      }
+    },
+    [notify]
+  );
 
   const handleToggleTheme = useCallback(async () => {
-    const next: 'light' | 'dark' = theme === 'dark' ? 'light' : 'dark';
-    setTheme(next);
-    try {
-      await api.setTheme(next);
-    } catch {
-      // Ignore if running outside Electron
-    }
-  }, [theme]);
+    const next: ColorMode = activeColorMode === 'dark' ? 'light' : 'dark';
+    await handleUpdateUserPreferences({ color_mode: next });
+  }, [activeColorMode, handleUpdateUserPreferences]);
 
   const handleSetZoom = useCallback(async (nextFactor: number) => {
     try {
@@ -1175,11 +1210,12 @@ export const App: React.FC = () => {
 
       {/* Left Navigation Sidebar (Slide-out drawer on <lg, pinned on >=lg) */}
       <aside
-        className={`no-print fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] lg:w-64 bg-slate-900 text-slate-200 flex flex-col shrink-0 select-none border-r border-slate-800 transform transition-transform duration-200 ease-out lg:static lg:translate-x-0 ${
+        style={getSidebarStyleVars(activeSidebarTheme)}
+        className={`app-sidebar no-print fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] lg:w-64 flex flex-col shrink-0 select-none border-r transform transition-transform duration-200 ease-out lg:static lg:translate-x-0 ${
           mobileNavOpen ? 'translate-x-0 shadow-2xl lg:shadow-none' : '-translate-x-full'
         }`}
       >
-        <div className="px-5 py-4 flex items-center justify-between gap-3 border-b border-slate-800">
+        <div className="app-sidebar-divider px-5 py-4 flex items-center justify-between gap-3 border-b">
           <div className="flex items-center gap-3 min-w-0">
             <img
               src="./images/donorbuilder-icon.svg"
@@ -1187,10 +1223,10 @@ export const App: React.FC = () => {
               className="w-9 h-9 rounded-xl shadow-sm shrink-0"
             />
             <div className="min-w-0">
-              <div className="font-bold text-white text-sm tracking-tight truncate">
+              <div className="app-sidebar-brand-title font-bold text-sm tracking-tight truncate">
                 DonorBuilder
               </div>
-              <div className="text-[11px] text-emerald-400 font-medium truncate">
+              <div className="app-sidebar-brand-subtitle text-[11px] font-medium truncate">
                 Donor CRM &amp; Grant Management
               </div>
             </div>
@@ -1198,7 +1234,7 @@ export const App: React.FC = () => {
           <button
             type="button"
             onClick={() => setMobileNavOpen(false)}
-            className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 shrink-0"
+            className="app-sidebar-icon-btn lg:hidden p-1.5 rounded-lg shrink-0"
             aria-label="Close navigation menu"
           >
             <X className="w-5 h-5" />
@@ -1208,7 +1244,7 @@ export const App: React.FC = () => {
         <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
           {navGroups.map((group) => (
             <div key={group.label}>
-              <div className="px-2.5 mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+              <div className="app-sidebar-group-label px-2.5 mb-1.5 text-[10px] font-bold uppercase tracking-wider">
                 {group.label}
               </div>
               <div className="space-y-0.5">
@@ -1225,12 +1261,13 @@ export const App: React.FC = () => {
                         setView(item.id);
                         setMobileNavOpen(false);
                       }}
-                      className={`w-full flex items-center justify-between px-3 py-2.5 lg:py-2 rounded-lg text-xs font-medium transition ${active
+                      className={`w-full flex items-center justify-between px-3 py-2.5 lg:py-2 rounded-lg text-xs font-medium transition ${
+                        active
                           ? isAdminItem
-                            ? 'bg-rose-600 text-white shadow-xs'
-                            : 'bg-emerald-600 text-white shadow-xs'
-                          : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                        }`}
+                            ? 'app-sidebar-nav-item-admin-active shadow-xs'
+                            : 'app-sidebar-nav-item-active shadow-xs'
+                          : 'app-sidebar-nav-item'
+                      }`}
                     >
                       <span className="flex items-center gap-2.5">
                         {item.icon}
@@ -1238,12 +1275,13 @@ export const App: React.FC = () => {
                       </span>
                       {item.badge !== undefined && (
                         <span
-                          className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${isAmberBadge
-                              ? 'bg-amber-400 text-amber-950'
+                          className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                            isAmberBadge
+                              ? 'app-sidebar-badge-amber'
                               : active
-                                ? 'bg-emerald-700 text-emerald-100'
-                                : 'bg-slate-800 text-slate-400'
-                            }`}
+                                ? 'app-sidebar-badge-active'
+                                : 'app-sidebar-badge'
+                          }`}
                         >
                           {item.badge}
                         </span>
@@ -1256,13 +1294,21 @@ export const App: React.FC = () => {
           ))}
         </nav>
 
-        <div className="p-3 border-t border-slate-800 space-y-2">
-          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-300">
+        <div className="app-sidebar-divider p-3 border-t space-y-2">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
             <div className="min-w-0">
-              <div className="font-semibold text-white truncate">{currentUser.display_name}</div>
-              <div className="text-[10px] text-slate-400 truncate">
+              <div className="app-sidebar-brand-title font-semibold truncate">
+                {currentUser.display_name}
+              </div>
+              <div className="app-sidebar-muted text-[10px] truncate">
                 @{currentUser.username} •{' '}
-                <span className={currentUser.role === 'admin' ? 'text-rose-400 font-semibold' : 'text-emerald-400'}>
+                <span
+                  className={
+                    currentUser.role === 'admin'
+                      ? 'app-sidebar-role-admin font-semibold'
+                      : 'app-sidebar-role-user font-semibold'
+                  }
+                >
                   {currentUser.role === 'admin' ? 'Admin' : 'User'}
                 </span>
               </div>
@@ -1270,8 +1316,17 @@ export const App: React.FC = () => {
             <div className="inline-flex items-center gap-1 shrink-0">
               <button
                 type="button"
+                onClick={() => setAppearanceOpen(true)}
+                className="app-sidebar-control p-1.5 rounded transition"
+                title="My Theme & Color Preferences"
+                aria-label="My Theme & Color Preferences"
+              >
+                <Palette className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
                 onClick={() => setChangePasswordOpen(true)}
-                className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
+                className="app-sidebar-control p-1.5 rounded transition"
                 title="Change Password"
                 aria-label="Change Password"
               >
@@ -1284,9 +1339,10 @@ export const App: React.FC = () => {
                   setCurrentUser(null);
                   setInitialLoaded(false);
                   setAdminSettingsAuthorized(false);
+                  setAppearanceOpen(false);
                   setView('dashboard');
                 }}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-medium"
+                className="app-sidebar-control inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium transition"
                 title="Sign Out"
               >
                 <LogOut className="w-3 h-3" />
@@ -1294,12 +1350,12 @@ export const App: React.FC = () => {
               </button>
             </div>
           </div>
-          <div className="text-[11px] text-slate-400 flex items-center justify-between">
+          <div className="app-sidebar-muted text-[11px] flex items-center justify-between">
             <span className="truncate">{org.org_name || 'Unconfigured Org'}</span>
             <button
               type="button"
               onClick={() => setAboutOpen(true)}
-              className="p-1 text-slate-400 hover:text-white rounded"
+              className="app-sidebar-icon-btn p-1 rounded"
               title="About & Keyboard Shortcuts"
             >
               <HelpCircle className="w-4 h-4" />
@@ -1338,15 +1394,27 @@ export const App: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {/* Light / Dark Theme Toggle */}
+            {/* Personal Theme & Color Preferences */}
+            <button
+              type="button"
+              onClick={() => setAppearanceOpen(true)}
+              title="Customize My Theme & Colors (Sidebar, Column Headers, Light/Dark)"
+              aria-label="Customize My Theme & Colors"
+              className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 text-xs font-medium transition"
+            >
+              <Palette className="w-3.5 h-3.5 text-emerald-600" />
+              <span className="hidden sm:inline">Theme</span>
+            </button>
+
+            {/* Light / Dark Theme Quick Toggle */}
             <button
               type="button"
               onClick={handleToggleTheme}
-              title={theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
+              title={activeColorMode === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
               aria-label="Toggle Light/Dark Theme"
               className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 text-xs font-medium transition"
             >
-              {theme === 'dark' ? (
+              {activeColorMode === 'dark' ? (
                 <>
                   <Sun className="w-3.5 h-3.5 text-amber-400" />
                   <span className="hidden sm:inline">Light</span>
@@ -1490,7 +1558,7 @@ export const App: React.FC = () => {
           {view === 'dashboard' && (
             <DashboardView
               summary={summary}
-              org={org}
+              org={userScopedOrg}
               onNavigate={setView}
               onQuickModal={(m) => {
                 if (m === 'new-donor') setQuickDonorOpen(true);
@@ -1512,7 +1580,7 @@ export const App: React.FC = () => {
             <DonorsView
               donors={donors}
               donations={donations}
-              org={org}
+              org={userScopedOrg}
               onSaveDonor={handleSaveDonor}
               onDeleteDonor={handleDeleteDonor}
               onOpenNewDonationForDonor={(donorId) => {
@@ -1527,7 +1595,7 @@ export const App: React.FC = () => {
               donations={donations}
               donors={donors}
               funds={funds}
-              org={org}
+              org={userScopedOrg}
               onSaveDonation={handleSaveDonation}
               onDeleteDonation={handleDeleteDonation}
               onMarkThankYouSent={handleMarkThankYouSent}
@@ -1542,7 +1610,7 @@ export const App: React.FC = () => {
           {view === 'thank-yous' && (
             <ThankYouView
               donations={donations}
-              org={org}
+              org={userScopedOrg}
               onUpdateOrg={async (updated) => {
                 await withWaitCursor(async () => {
                   const next = await api.updateOrgSettings(updated);
@@ -1565,7 +1633,7 @@ export const App: React.FC = () => {
             <GrantorsView
               grantors={grantors}
               grants={grants}
-              org={org}
+              org={userScopedOrg}
               onSaveGrantor={handleSaveGrantor}
               onDeleteGrantor={handleDeleteGrantor}
               onOpenNewGrantForGrantor={(grantorId) => {
@@ -1581,7 +1649,7 @@ export const App: React.FC = () => {
               grantPayments={grantPayments}
               grantors={grantors}
               funds={funds}
-              org={org}
+              org={userScopedOrg}
               onSaveGrant={handleSaveGrant}
               onDeleteGrant={handleDeleteGrant}
               onCreateGrantPayment={handleCreateGrantPayment}
@@ -1594,7 +1662,7 @@ export const App: React.FC = () => {
           {view === 'community' && (
             <CommunityDirectoryView
               contacts={communityContacts}
-              org={org}
+              org={userScopedOrg}
               isAdmin={currentUser.role === 'admin'}
               onSaveContact={handleSaveCommunityContact}
               onDeleteContact={handleDeleteCommunityContact}
@@ -1606,7 +1674,7 @@ export const App: React.FC = () => {
           {view === 'funds' && (
             <FundsView
               funds={funds}
-              org={org}
+              org={userScopedOrg}
               openCreateModalExternal={triggerNewFundModal}
               onConsumeExternalModal={() => setTriggerNewFundModal(false)}
               onSaveFund={handleSaveFund}
@@ -1627,7 +1695,7 @@ export const App: React.FC = () => {
           {view === 'reports' && (
             <ReportsView
               donors={donors}
-              org={org}
+              org={userScopedOrg}
               isAdmin={currentUser.role === 'admin'}
               onExportPdf={handleExportPdf}
               onPrint={handlePrint}
@@ -1638,7 +1706,7 @@ export const App: React.FC = () => {
           {view === 'labels' && (
             <MailingLabelsView
               funds={funds}
-              org={org}
+              org={userScopedOrg}
               isAdmin={currentUser.role === 'admin'}
               onExportPdf={handleExportPdf}
               onPrint={handlePrint}
@@ -1648,7 +1716,7 @@ export const App: React.FC = () => {
 
           {currentUser.role === 'admin' && view === 'settings' && adminSettingsAuthorized && (
             <SettingsView
-              org={org}
+              org={userScopedOrg}
               appInfo={appInfo}
               onSaveOrg={async (updated) => {
                 await withWaitCursor(async () => {
@@ -1660,6 +1728,7 @@ export const App: React.FC = () => {
               onBackupDb={handleBackupDb}
               onExportJsonArchive={handleExportJsonArchive}
               onNavigate={setView}
+              onOpenAppearancePreferences={() => setAppearanceOpen(true)}
               onBackToAdmin={() => {
                 setAdminSettingsAuthorized(false);
                 setView('admin');
@@ -1761,7 +1830,7 @@ export const App: React.FC = () => {
         donors={donors}
         existingDonations={donations}
         funds={funds}
-        org={org}
+        org={userScopedOrg}
         onClose={() => setQuickDonationOpen(false)}
         onSave={handleSaveDonation}
       />
@@ -1779,7 +1848,7 @@ export const App: React.FC = () => {
         preselectedGrantorId={preselectedGrantorId}
         grantors={grantors}
         funds={funds}
-        org={org}
+        org={userScopedOrg}
         onClose={() => setQuickGrantOpen(false)}
         onSave={handleSaveGrant}
       />
@@ -1828,6 +1897,16 @@ export const App: React.FC = () => {
       <ToastStack
         toasts={toasts}
         onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
+      />
+
+      <UserAppearanceModal
+        open={appearanceOpen}
+        user={currentUser}
+        colorMode={activeColorMode}
+        sidebarTheme={activeSidebarTheme}
+        tableHeaderTheme={activeTableHeaderTheme}
+        onUpdatePreferences={handleUpdateUserPreferences}
+        onClose={() => setAppearanceOpen(false)}
       />
 
       <ChangePasswordModal

@@ -38,6 +38,94 @@ body.app-busy * {
   background: #94a3b8;
 }
 
+/* Per-User Left-Hand Menu Panel (Sidebar) Theme Variables */
+.app-sidebar {
+  background-color: var(--sb-bg, #0f172a);
+  color: var(--sb-item-text, #cbd5e1);
+  border-color: var(--sb-border, #1e293b);
+}
+
+.app-sidebar-divider {
+  border-color: var(--sb-border, #1e293b);
+}
+
+.app-sidebar-brand-title {
+  color: var(--sb-brand-title, #ffffff);
+}
+
+.app-sidebar-brand-subtitle {
+  color: var(--sb-brand-subtitle, #34d399);
+}
+
+.app-sidebar-group-label {
+  color: var(--sb-group-label, #64748b);
+}
+
+.app-sidebar-nav-item {
+  color: var(--sb-item-text, #cbd5e1);
+}
+
+.app-sidebar-nav-item:hover {
+  background-color: var(--sb-hover-bg, #1e293b);
+  color: var(--sb-hover-text, #ffffff);
+}
+
+.app-sidebar-nav-item-active {
+  background-color: var(--sb-active-bg, #059669);
+  color: var(--sb-active-text, #ffffff);
+}
+
+.app-sidebar-nav-item-admin-active {
+  background-color: #e11d48;
+  color: #ffffff;
+}
+
+.app-sidebar-badge {
+  background-color: var(--sb-badge-bg, #1e293b);
+  color: var(--sb-badge-text, #94a3b8);
+}
+
+.app-sidebar-badge-active {
+  background-color: var(--sb-active-badge-bg, #047857);
+  color: var(--sb-active-badge-text, #d1fae5);
+}
+
+.app-sidebar-badge-amber {
+  background-color: #fbbf24;
+  color: #451a03;
+}
+
+.app-sidebar-control {
+  background-color: var(--sb-control-bg, #1e293b);
+  color: var(--sb-control-text, #e2e8f0);
+}
+
+.app-sidebar-control:hover {
+  background-color: var(--sb-control-hover-bg, #334155);
+  color: var(--sb-hover-text, #ffffff);
+}
+
+.app-sidebar-muted {
+  color: var(--sb-muted, #94a3b8);
+}
+
+.app-sidebar-icon-btn {
+  color: var(--sb-muted, #94a3b8);
+}
+
+.app-sidebar-icon-btn:hover {
+  background-color: var(--sb-hover-bg, #1e293b);
+  color: var(--sb-hover-text, #ffffff);
+}
+
+.app-sidebar-role-admin {
+  color: var(--sb-role-admin, #fb7185);
+}
+
+.app-sidebar-role-user {
+  color: var(--sb-role-user, #34d399);
+}
+
 /* Dark Theme Overrides (Option 1) */
 html.dark {
   color-scheme: dark;

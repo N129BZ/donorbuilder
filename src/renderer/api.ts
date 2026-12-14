@@ -28,6 +28,7 @@ import type {
   ThankYouMethod,
   UpdateUserInput,
   UserRole,
+  UserThemePreferences,
 } from '../shared/types';
 
 export interface AppInfo {
@@ -99,6 +100,7 @@ export interface DonorApi {
   login(username: string, password: string): Promise<AppUser | null>;
   logout(): Promise<{ ok: boolean }>;
   changeOwnPassword(currentPassword: string, newPassword: string): Promise<{ ok: boolean }>;
+  updateUserPreferences(prefs: UserThemePreferences): Promise<AppUser>;
   listUsers(): Promise<AppUser[]>;
   createUser(input: CreateUserInput): Promise<AppUser>;
   updateUser(
@@ -968,6 +970,14 @@ class HttpDonorApi implements DonorApi {
       method: 'POST',
       body: JSON.stringify({ currentPassword, newPassword }),
     });
+  }
+
+  async updateUserPreferences(prefs: UserThemePreferences): Promise<AppUser> {
+    const res = await requestJson<{ user: AppUser }>('/api/auth/preferences', {
+      method: 'PUT',
+      body: JSON.stringify(prefs),
+    });
+    return res.user;
   }
 
   listUsers(): Promise<AppUser[]> {

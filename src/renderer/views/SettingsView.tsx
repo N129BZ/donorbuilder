@@ -9,10 +9,11 @@ import {
   Lock,
   ArrowLeft,
   ImagePlus,
+  Palette,
 } from 'lucide-react';
-import type { AppView, OrgSettings, TableHeaderTheme } from '../../shared/types';
+import type { AppView, OrgSettings } from '../../shared/types';
 import { api, type AppInfo } from '../api';
-import { TABLE_HEADER_THEMES, inputCls, labelCls } from '../components/ui';
+import { inputCls, labelCls } from '../components/ui';
 
 export const SettingsView: React.FC<{
   org: OrgSettings;
@@ -21,6 +22,7 @@ export const SettingsView: React.FC<{
   onBackupDb: () => Promise<void>;
   onExportJsonArchive: () => Promise<void>;
   onNavigate: (view: AppView) => void;
+  onOpenAppearancePreferences?: () => void;
   onBackToAdmin?: () => void;
 }> = ({
   org,
@@ -29,6 +31,7 @@ export const SettingsView: React.FC<{
   onBackupDb,
   onExportJsonArchive,
   onNavigate,
+  onOpenAppearancePreferences,
   onBackToAdmin,
 }) => {
     const [form, setForm] = useState<OrgSettings>(org);
@@ -65,7 +68,8 @@ export const SettingsView: React.FC<{
 
     const handleSubmit = async (e: React.FormEvent) => {
       e.preventDefault();
-      await onSaveOrg(form);
+      const { table_header_theme: _perUserHeaderTheme, ...orgOnlyFields } = form;
+      await onSaveOrg(orgOnlyFields);
     };
 
     const mergePlaceholders = [
@@ -227,44 +231,27 @@ export const SettingsView: React.FC<{
             </div>
           </div>
 
-          {/* List & Table Header Color Theme */}
-          <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-3">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                Directory &amp; List Header Color
+          {/* Per-User Theme & Color Preferences Notice */}
+          <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1">
+              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <Palette className="w-4 h-4 text-emerald-600" />
+                Personal Theme &amp; Color Preferences (Per-User)
               </h2>
               <p className="text-xs text-slate-500">
-                Choose the color preset used for table column headers across all directories and ledgers.
+                Workspace light/dark mode, left-hand menu panel colors, and table column header combinations are saved individually for each user account.
               </p>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-              {(Object.entries(TABLE_HEADER_THEMES) as Array<
-                [TableHeaderTheme, (typeof TABLE_HEADER_THEMES)[TableHeaderTheme]]
-              >).map(([key, theme]) => {
-                const selected = (form.table_header_theme || 'emerald') === key;
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setForm({ ...form, table_header_theme: key })}
-                    className={`rounded-xl border p-2 text-left transition ${
-                      selected
-                        ? 'border-emerald-600 ring-2 ring-emerald-500/20 bg-emerald-50/40'
-                        : 'border-slate-200 hover:border-slate-300 bg-white'
-                    }`}
-                  >
-                    <div
-                      className={`rounded-md px-2 py-1.5 text-[10px] font-bold uppercase tracking-wide text-center ${theme.swatchBg} ${theme.swatchText}`}
-                    >
-                      Header
-                    </div>
-                    <div className="mt-1.5 text-[11px] font-semibold text-slate-700 truncate">
-                      {theme.label}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+            {onOpenAppearancePreferences && (
+              <button
+                type="button"
+                onClick={onOpenAppearancePreferences}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition shrink-0"
+              >
+                <Palette className="w-3.5 h-3.5" />
+                Customize My Theme &amp; Colors...
+              </button>
+            )}
           </div>
 
           {/* Thank-You Letter & Tax Receipt Template */}

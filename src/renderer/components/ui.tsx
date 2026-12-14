@@ -1,49 +1,334 @@
 import React from 'react';
 import { X, AlertTriangle, CheckCircle2, Info, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react';
-import type { GrantStatus, TableHeaderTheme, ThankYouStatus } from '../../shared/types';
+import type {
+  GrantStatus,
+  SidebarTheme,
+  TableHeaderTheme,
+  ThankYouStatus,
+} from '../../shared/types';
 import { formatDateDisplay } from '../../shared/formatters';
 
-export const TABLE_HEADER_THEMES: Record<
-  TableHeaderTheme,
-  { label: string; headerClass: string; swatchBg: string; swatchText: string }
-> = {
+export interface TableHeaderThemeConfig {
+  label: string;
+  headerClass: string;
+  swatchBg: string;
+  swatchText: string;
+  swatchHexBg: string;
+  swatchHexText: string;
+  swatchHexBorder: string;
+}
+
+export const TABLE_HEADER_THEMES: Record<TableHeaderTheme, TableHeaderThemeConfig> = {
   emerald: {
     label: 'Emerald Green (Default)',
     headerClass: 'bg-emerald-600 border-b border-emerald-700 text-white',
     swatchBg: 'bg-emerald-600',
     swatchText: 'text-white',
+    swatchHexBg: '#059669',
+    swatchHexText: '#ffffff',
+    swatchHexBorder: '#047857',
   },
   'slate-light': {
     label: 'Classic Slate Light',
     headerClass: 'bg-slate-50 border-b border-slate-200 text-slate-600',
     swatchBg: 'bg-slate-100',
     swatchText: 'text-slate-700',
+    swatchHexBg: '#f1f5f9',
+    swatchHexText: '#334155',
+    swatchHexBorder: '#cbd5e1',
   },
   'slate-dark': {
     label: 'Charcoal Slate',
     headerClass: 'bg-slate-800 border-b border-slate-900 text-white',
     swatchBg: 'bg-slate-800',
     swatchText: 'text-white',
+    swatchHexBg: '#1e293b',
+    swatchHexText: '#ffffff',
+    swatchHexBorder: '#0f172a',
   },
   navy: {
     label: 'Deep Navy',
     headerClass: 'bg-blue-900 border-b border-blue-950 text-white',
     swatchBg: 'bg-blue-900',
     swatchText: 'text-white',
+    swatchHexBg: '#1e3a8a',
+    swatchHexText: '#ffffff',
+    swatchHexBorder: '#172554',
   },
   teal: {
     label: 'Ocean Teal',
     headerClass: 'bg-teal-600 border-b border-teal-700 text-white',
     swatchBg: 'bg-teal-600',
     swatchText: 'text-white',
+    swatchHexBg: '#0d9488',
+    swatchHexText: '#ffffff',
+    swatchHexBorder: '#0f766e',
+  },
+  indigo: {
+    label: 'Royal Indigo',
+    headerClass: 'bg-indigo-700 border-b border-indigo-800 text-white',
+    swatchBg: 'bg-indigo-700',
+    swatchText: 'text-white',
+    swatchHexBg: '#4338ca',
+    swatchHexText: '#ffffff',
+    swatchHexBorder: '#3730a3',
+  },
+  burgundy: {
+    label: 'Warm Burgundy',
+    headerClass: 'bg-rose-900 border-b border-rose-950 text-white',
+    swatchBg: 'bg-rose-900',
+    swatchText: 'text-white',
+    swatchHexBg: '#881337',
+    swatchHexText: '#ffffff',
+    swatchHexBorder: '#4c0519',
   },
   rose: {
     label: 'Warm Rose',
     headerClass: 'bg-rose-600 border-b border-rose-700 text-white',
     swatchBg: 'bg-rose-600',
     swatchText: 'text-white',
+    swatchHexBg: '#e11d48',
+    swatchHexText: '#ffffff',
+    swatchHexBorder: '#be123c',
   },
 };
+
+export interface SidebarThemeConfig {
+  label: string;
+  bg: string;
+  border: string;
+  brandTitle: string;
+  brandSubtitle: string;
+  groupLabel: string;
+  itemText: string;
+  hoverBg: string;
+  hoverText: string;
+  activeBg: string;
+  activeText: string;
+  activeBadgeBg: string;
+  activeBadgeText: string;
+  badgeBg: string;
+  badgeText: string;
+  controlBg: string;
+  controlHoverBg: string;
+  controlText: string;
+  muted: string;
+  roleAdmin: string;
+  roleUser: string;
+}
+
+export const SIDEBAR_THEMES: Record<SidebarTheme, SidebarThemeConfig> = {
+  'slate-dark': {
+    label: 'Midnight Slate (Default)',
+    bg: '#0f172a',
+    border: '#1e293b',
+    brandTitle: '#ffffff',
+    brandSubtitle: '#34d399',
+    groupLabel: '#64748b',
+    itemText: '#cbd5e1',
+    hoverBg: '#1e293b',
+    hoverText: '#ffffff',
+    activeBg: '#059669',
+    activeText: '#ffffff',
+    activeBadgeBg: '#047857',
+    activeBadgeText: '#d1fae5',
+    badgeBg: '#1e293b',
+    badgeText: '#94a3b8',
+    controlBg: '#1e293b',
+    controlHoverBg: '#334155',
+    controlText: '#e2e8f0',
+    muted: '#94a3b8',
+    roleAdmin: '#fb7185',
+    roleUser: '#34d399',
+  },
+  navy: {
+    label: 'Deep Navy',
+    bg: '#0f2342',
+    border: '#1d355d',
+    brandTitle: '#ffffff',
+    brandSubtitle: '#7dd3fc',
+    groupLabel: '#7da0ca',
+    itemText: '#dbeafe',
+    hoverBg: '#18345e',
+    hoverText: '#ffffff',
+    activeBg: '#2563eb',
+    activeText: '#ffffff',
+    activeBadgeBg: '#1d4ed8',
+    activeBadgeText: '#dbeafe',
+    badgeBg: '#18345e',
+    badgeText: '#93c5fd',
+    controlBg: '#18345e',
+    controlHoverBg: '#23477d',
+    controlText: '#eff6ff',
+    muted: '#93c5fd',
+    roleAdmin: '#fda4af',
+    roleUser: '#7dd3fc',
+  },
+  'emerald-dark': {
+    label: 'Forest Emerald',
+    bg: '#052e22',
+    border: '#0a4735',
+    brandTitle: '#ffffff',
+    brandSubtitle: '#6ee7b7',
+    groupLabel: '#6ee7b7',
+    itemText: '#d1fae5',
+    hoverBg: '#094232',
+    hoverText: '#ffffff',
+    activeBg: '#059669',
+    activeText: '#ffffff',
+    activeBadgeBg: '#047857',
+    activeBadgeText: '#ecfdf5',
+    badgeBg: '#094232',
+    badgeText: '#a7f3d0',
+    controlBg: '#094232',
+    controlHoverBg: '#0d5943',
+    controlText: '#ecfdf5',
+    muted: '#a7f3d0',
+    roleAdmin: '#fda4af',
+    roleUser: '#6ee7b7',
+  },
+  'teal-dark': {
+    label: 'Ocean Teal',
+    bg: '#0c363c',
+    border: '#154c54',
+    brandTitle: '#ffffff',
+    brandSubtitle: '#5eead4',
+    groupLabel: '#5eead4',
+    itemText: '#ccfbf1',
+    hoverBg: '#134b53',
+    hoverText: '#ffffff',
+    activeBg: '#0d9488',
+    activeText: '#ffffff',
+    activeBadgeBg: '#0f766e',
+    activeBadgeText: '#f0fdfa',
+    badgeBg: '#134b53',
+    badgeText: '#99f6e4',
+    controlBg: '#134b53',
+    controlHoverBg: '#1b626c',
+    controlText: '#f0fdfa',
+    muted: '#99f6e4',
+    roleAdmin: '#fda4af',
+    roleUser: '#5eead4',
+  },
+  'indigo-dark': {
+    label: 'Royal Indigo',
+    bg: '#1e1b4b',
+    border: '#312e81',
+    brandTitle: '#ffffff',
+    brandSubtitle: '#a5b4fc',
+    groupLabel: '#818cf8',
+    itemText: '#e0e7ff',
+    hoverBg: '#2a2668',
+    hoverText: '#ffffff',
+    activeBg: '#4f46e5',
+    activeText: '#ffffff',
+    activeBadgeBg: '#4338ca',
+    activeBadgeText: '#e0e7ff',
+    badgeBg: '#2a2668',
+    badgeText: '#c7d2fe',
+    controlBg: '#2a2668',
+    controlHoverBg: '#3730a3',
+    controlText: '#eef2ff',
+    muted: '#a5b4fc',
+    roleAdmin: '#fda4af',
+    roleUser: '#6ee7b7',
+  },
+  burgundy: {
+    label: 'Warm Burgundy',
+    bg: '#3b0a18',
+    border: '#5c1328',
+    brandTitle: '#ffffff',
+    brandSubtitle: '#fda4af',
+    groupLabel: '#fb7185',
+    itemText: '#ffe4e6',
+    hoverBg: '#541124',
+    hoverText: '#ffffff',
+    activeBg: '#be123c',
+    activeText: '#ffffff',
+    activeBadgeBg: '#9f1239',
+    activeBadgeText: '#ffe4e6',
+    badgeBg: '#541124',
+    badgeText: '#fecdd3',
+    controlBg: '#541124',
+    controlHoverBg: '#701730',
+    controlText: '#fff1f2',
+    muted: '#fecdd3',
+    roleAdmin: '#fde047',
+    roleUser: '#6ee7b7',
+  },
+  'slate-light': {
+    label: 'Classic Light Slate',
+    bg: '#f1f5f9',
+    border: '#cbd5e1',
+    brandTitle: '#0f172a',
+    brandSubtitle: '#047857',
+    groupLabel: '#64748b',
+    itemText: '#334155',
+    hoverBg: '#e2e8f0',
+    hoverText: '#0f172a',
+    activeBg: '#059669',
+    activeText: '#ffffff',
+    activeBadgeBg: '#047857',
+    activeBadgeText: '#ecfdf5',
+    badgeBg: '#e2e8f0',
+    badgeText: '#475569',
+    controlBg: '#e2e8f0',
+    controlHoverBg: '#cbd5e1',
+    controlText: '#1e293b',
+    muted: '#475569',
+    roleAdmin: '#be123c',
+    roleUser: '#047857',
+  },
+  'sand-light': {
+    label: 'Warm Ivory & Sage',
+    bg: '#f5f4ee',
+    border: '#dddad0',
+    brandTitle: '#1c1917',
+    brandSubtitle: '#0f766e',
+    groupLabel: '#78716c',
+    itemText: '#292524',
+    hoverBg: '#e8e5dc',
+    hoverText: '#1c1917',
+    activeBg: '#0f766e',
+    activeText: '#ffffff',
+    activeBadgeBg: '#115e59',
+    activeBadgeText: '#f0fdfa',
+    badgeBg: '#e8e5dc',
+    badgeText: '#57534e',
+    controlBg: '#e8e5dc',
+    controlHoverBg: '#dad5c8',
+    controlText: '#1c1917',
+    muted: '#57534e',
+    roleAdmin: '#be123c',
+    roleUser: '#0f766e',
+  },
+};
+
+export function getSidebarStyleVars(theme?: SidebarTheme): React.CSSProperties {
+  const t = SIDEBAR_THEMES[theme || 'slate-dark'] || SIDEBAR_THEMES['slate-dark'];
+  return {
+    '--sb-bg': t.bg,
+    '--sb-border': t.border,
+    '--sb-brand-title': t.brandTitle,
+    '--sb-brand-subtitle': t.brandSubtitle,
+    '--sb-group-label': t.groupLabel,
+    '--sb-item-text': t.itemText,
+    '--sb-hover-bg': t.hoverBg,
+    '--sb-hover-text': t.hoverText,
+    '--sb-active-bg': t.activeBg,
+    '--sb-active-text': t.activeText,
+    '--sb-active-badge-bg': t.activeBadgeBg,
+    '--sb-active-badge-text': t.activeBadgeText,
+    '--sb-badge-bg': t.badgeBg,
+    '--sb-badge-text': t.badgeText,
+    '--sb-control-bg': t.controlBg,
+    '--sb-control-hover-bg': t.controlHoverBg,
+    '--sb-control-text': t.controlText,
+    '--sb-muted': t.muted,
+    '--sb-role-admin': t.roleAdmin,
+    '--sb-role-user': t.roleUser,
+  } as React.CSSProperties;
+}
 
 export function getTableHeaderClass(theme?: TableHeaderTheme, sticky = false): string {
   const entry = TABLE_HEADER_THEMES[theme || 'emerald'] || TABLE_HEADER_THEMES.emerald;

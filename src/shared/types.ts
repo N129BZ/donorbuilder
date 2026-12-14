@@ -46,13 +46,33 @@ export type ThankYouMethod =
   | 'Hand-Delivered'
   | 'Phone Call';
 
+export type ColorMode = 'light' | 'dark';
+
 export type TableHeaderTheme =
   | 'emerald'
   | 'slate-light'
   | 'slate-dark'
   | 'navy'
   | 'teal'
+  | 'indigo'
+  | 'burgundy'
   | 'rose';
+
+export type SidebarTheme =
+  | 'slate-dark'
+  | 'navy'
+  | 'emerald-dark'
+  | 'teal-dark'
+  | 'indigo-dark'
+  | 'burgundy'
+  | 'slate-light'
+  | 'sand-light';
+
+export interface UserThemePreferences {
+  color_mode?: ColorMode;
+  table_header_theme?: TableHeaderTheme;
+  sidebar_theme?: SidebarTheme;
+}
 
 export type GrantorType =
   | 'Private Foundation'
@@ -523,6 +543,9 @@ export interface AppUser {
   role: UserRole;
   active: boolean;
   must_change_password?: boolean;
+  color_mode?: ColorMode;
+  table_header_theme?: TableHeaderTheme;
+  sidebar_theme?: SidebarTheme;
   created_at: string;
   updated_at: string;
 }

@@ -698,7 +698,7 @@ export const GrantorsView: React.FC<{
               </h3>
               <div className="border border-slate-200 rounded-xl overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-slate-500 font-semibold uppercase">
+                  <thead className={getTableHeaderClass(org.table_header_theme)}>
                     <tr>
                       <th className="px-3 py-2.5">Proposal Title</th>
                       <th className="px-3 py-2.5">Status</th>
