@@ -11,3 +11,4 @@ data/*
 !data/createdb/
 app-data/
 dist/assets/index*
+results.json
