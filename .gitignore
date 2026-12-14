@@ -10,5 +10,6 @@ MasterDonorList.csv
 data/*
 !data/createdb/
 app-data/
-dist/assets/index*
+dist/
+dist-server/
 results.json
