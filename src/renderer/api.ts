@@ -299,9 +299,12 @@ function applyZoomToDocument(factor: number): void {
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
+    cache: 'no-store',
     ...init,
     headers: {
       'Content-Type': 'application/json',
+      'Cache-Control': 'no-cache',
+      Pragma: 'no-cache',
       ...(init?.headers || {}),
     },
   });
@@ -451,7 +454,7 @@ class HttpDonorApi implements DonorApi {
   }
 
   async backupDatabase(): Promise<{ canceled: boolean; filePath?: string }> {
-    const res = await fetch('/api/backup/sqlite');
+    const res = await fetch('/api/backup/sqlite', { cache: 'no-store' });
     if (!res.ok) throw new Error('Failed to download SQLite backup');
     const blob = await res.blob();
     const filename = `donorbuilder-backup-${new Date().toISOString().slice(0, 10)}.sqlite`;
@@ -469,6 +472,7 @@ class HttpDonorApi implements DonorApi {
     const buf = await file.arrayBuffer();
     const res = await fetch('/api/restore/sqlite', {
       method: 'POST',
+      cache: 'no-store',
       headers: {
         'Content-Type': 'application/octet-stream',
         'x-admin-passphrase': adminPassphrase || '',
@@ -553,7 +557,7 @@ class HttpDonorApi implements DonorApi {
   }
 
   async exportJsonArchiveDialog(): Promise<{ canceled: boolean; filePath?: string }> {
-    const res = await fetch('/api/export/json');
+    const res = await fetch('/api/export/json', { cache: 'no-store' });
     if (!res.ok) throw new Error('Failed to export JSON archive');
     const blob = await res.blob();
     const filename = `donorbuilder-archive-${new Date().toISOString().slice(0, 10)}.json`;

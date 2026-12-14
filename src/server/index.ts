@@ -37,6 +37,34 @@ function cacheCsvContent(csvContent: string): string {
 }
 
 const app = express();
+app.set('etag', false);
+
+const NO_CACHE_HEADERS: Record<string, string> = {
+  'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0',
+  Pragma: 'no-cache',
+  Expires: '0',
+  'Surrogate-Control': 'no-store',
+};
+
+const staticNoCacheOptions = {
+  etag: false,
+  lastModified: false,
+  cacheControl: false,
+  maxAge: 0,
+  setHeaders: (res: Response) => {
+    for (const [header, value] of Object.entries(NO_CACHE_HEADERS)) {
+      res.setHeader(header, value);
+    }
+  },
+};
+
+app.use((_req: Request, res: Response, next: NextFunction) => {
+  for (const [header, value] of Object.entries(NO_CACHE_HEADERS)) {
+    res.setHeader(header, value);
+  }
+  next();
+});
+
 app.use(express.json({ limit: '50mb' }));
 
 const SESSION_COOKIE_NAME = 'donorbuilder_session';
@@ -811,19 +839,22 @@ app.use('/api', (err: unknown, _req: Request, res: Response, _next: NextFunction
 
 // Serve uploaded custom logos from DATA_DIR/images
 const dataImagesDir = path.join(DATA_DIR, 'images');
-if (fs.existsSync(dataImagesDir)) {
-  app.use('/images', express.static(dataImagesDir));
-} else {
+if (!fs.existsSync(dataImagesDir)) {
   fs.mkdirSync(dataImagesDir, { recursive: true });
-  app.use('/images', express.static(dataImagesDir));
 }
+app.use('/images', express.static(dataImagesDir, staticNoCacheOptions));
 
 // Serve built React frontend in production
 const distDir = path.resolve(process.cwd(), 'dist');
 if (fs.existsSync(distDir)) {
-  app.use(express.static(distDir));
+  app.use(express.static(distDir, staticNoCacheOptions));
   app.get('/{*splat}', (_req, res) => {
-    res.sendFile(path.join(distDir, 'index.html'));
+    res.sendFile(path.join(distDir, 'index.html'), {
+      etag: false,
+      lastModified: false,
+      cacheControl: false,
+      headers: NO_CACHE_HEADERS,
+    });
   });
 }
 

@@ -160,6 +160,21 @@ describe('Express Auth, RBAC & Master Admin HTTP API', () => {
 
     const adminStatusRes = await fetch(`${baseUrl}/api/admin/status`);
     expect(adminStatusRes.status).toBe(200);
+    expect(adminStatusRes.headers.get('cache-control')).toBe(
+      'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0'
+    );
+    expect(adminStatusRes.headers.get('pragma')).toBe('no-cache');
+    expect(adminStatusRes.headers.get('expires')).toBe('0');
+    expect(adminStatusRes.headers.get('etag')).toBeNull();
+
+    const indexHtmlRes = await fetch(`${baseUrl}/`);
+    if (indexHtmlRes.status === 200) {
+      expect(indexHtmlRes.headers.get('cache-control')).toBe(
+        'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0'
+      );
+      expect(indexHtmlRes.headers.get('etag')).toBeNull();
+      expect(indexHtmlRes.headers.get('last-modified')).toBeNull();
+    }
 
     const donorsUnauth = await fetch(`${baseUrl}/api/donors`);
     expect(donorsUnauth.status).toBe(401);
