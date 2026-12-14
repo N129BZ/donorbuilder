@@ -1006,6 +1006,68 @@ export class DonorDatabase {
     if (!existing) throw new Error(`Donor ${id} not found`);
 
     const m = { ...this.mapDonorRow(existing), ...input };
+
+    // If this donor is a coded anonymous donor linked in anonymous_donor_codes,
+    // sync donor_type, donor_tier, and status back to anonymous_donor_codes so
+    // syncAnonymousDonorCodesWithDonors() does not revert Tier / Type edits made
+    // from the Donor Directory while keeping public identity/contact fields scrubbed.
+    const existingCodeCandidate = String(
+      existing.envelope_name || existing.first_name || ''
+    ).trim();
+    const mappedAnon = this.db
+      .prepare(
+        `SELECT id, code FROM anonymous_donor_codes
+         WHERE donor_id = ?
+            OR (donor_id IS NULL AND ? != '' AND LOWER(code) = LOWER(?))
+         LIMIT 1`
+      )
+      .get(id, existingCodeCandidate, existingCodeCandidate) as
+      | { id: number; code: string }
+      | undefined;
+
+    if (mappedAnon?.code) {
+      const cleanCode = mappedAnon.code.trim();
+      const rawStatus = String(m.status || 'Active');
+      const donorStatus: DonorStatus =
+        rawStatus === 'Inactive' || rawStatus === 'Deceased' ? rawStatus : 'Active';
+
+      this.db
+        .prepare(
+          `UPDATE anonymous_donor_codes
+           SET donor_type = ?, donor_tier = ?, status = ?, donor_id = ?, updated_at = datetime('now')
+           WHERE id = ?`
+        )
+        .run(m.donor_type, m.donor_tier, donorStatus, id, mappedAnon.id);
+
+      this.db
+        .prepare(
+          `UPDATE donors SET
+            donor_type = ?, title = '', first_name = ?, last_name = '', organization_name = '',
+            envelope_name = ?, salutation = '', email = '', phone = '', alt_phone = '',
+            preferred_contact = 'Do Not Contact',
+            address_line1 = '', address_line2 = '', city = '', state = '', postal_code = '', country = ?,
+            opt_in_mail = 0, opt_in_email = 0, is_anonymous_default = 1,
+            employer = ?, matching_gift_eligible = ?,
+            donor_tier = ?, tags = ?, status = ?, notes = ?, updated_at = datetime('now')
+          WHERE id = ?`
+        )
+        .run(
+          m.donor_type,
+          cleanCode,
+          cleanCode,
+          (m.country || 'USA').trim(),
+          (m.employer || '').trim(),
+          m.matching_gift_eligible ? 1 : 0,
+          m.donor_tier,
+          (m.tags || '').trim(),
+          donorStatus,
+          (m.notes || '').trim(),
+          id
+        );
+
+      return this.getDonor(id)!;
+    }
+
     this.db
       .prepare(
         `UPDATE donors SET

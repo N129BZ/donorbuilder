@@ -80,6 +80,7 @@ export const DonorFormModal: React.FC<{
   };
 
   React.useEffect(() => {
+    if (!open) return;
     if (editingDonor) {
       setForm({
         donor_type: editingDonor.donor_type,
@@ -114,7 +115,9 @@ export const DonorFormModal: React.FC<{
       setForm(emptyDonorInput);
       setIsDirty(false);
     }
-  }, [editingDonor, open]);
+    // Only re-initialize form state when opening the modal or switching to a different donor ID
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, editingDonor?.id]);
 
   const updateForm = (patch: Partial<DonorInput>) => {
     setForm((prev) => ({ ...prev, ...patch }));
@@ -600,8 +603,12 @@ export const DonorsView: React.FC<{
     return sortDir === 'asc' ? cmp : -cmp;
   });
 
-  const donorGifts = viewingDonor
-    ? donations.filter((dn) => dn.donor_id === viewingDonor.id)
+  const activeViewingDonor = viewingDonor
+    ? donors.find((x) => x.id === viewingDonor.id) || viewingDonor
+    : null;
+
+  const donorGifts = activeViewingDonor
+    ? donations.filter((dn) => dn.donor_id === activeViewingDonor.id)
     : [];
 
   return (
@@ -872,40 +879,40 @@ export const DonorsView: React.FC<{
 
       {/* Donor Profile & Giving History Modal */}
       <Modal
-        open={Boolean(viewingDonor)}
-        title={viewingDonor?.display_name || 'Donor Profile'}
-        subtitle={`${viewingDonor?.donor_type || ''} • ${viewingDonor?.donor_tier || ''} • Envelope: "${
-          viewingDonor?.envelope_name || ''
+        open={Boolean(activeViewingDonor)}
+        title={activeViewingDonor?.display_name || 'Donor Profile'}
+        subtitle={`${activeViewingDonor?.donor_type || ''} • ${activeViewingDonor?.donor_tier || ''} • Envelope: "${
+          activeViewingDonor?.envelope_name || ''
         }"`}
         maxWidthClass="max-w-4xl"
         onClose={() => setViewingDonor(null)}
       >
-        {viewingDonor && (
+        {activeViewingDonor && (
           <div className="space-y-5">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="bg-slate-50 rounded-xl p-4 border border-slate-200 flex flex-col text-xs">
                 <div className="space-y-2">
                   <p className="font-bold uppercase text-slate-500">Contact Details</p>
-                {viewingDonor.email && (
+                {activeViewingDonor.email && (
                   <div className="flex items-center gap-2 text-slate-700">
                     <Mail className="w-3.5 h-3.5 text-slate-400" />
-                    {viewingDonor.email}
+                    {activeViewingDonor.email}
                   </div>
                 )}
-                {viewingDonor.phone && (
+                {activeViewingDonor.phone && (
                   <div className="flex items-center gap-2 text-slate-700">
                     <Phone className="w-3.5 h-3.5 text-slate-400" />
-                    {viewingDonor.phone}
+                    {activeViewingDonor.phone}
                   </div>
                 )}
-                {viewingDonor.address_line1 && (
+                {activeViewingDonor.address_line1 && (
                   <div className="flex items-start gap-2 text-slate-700">
                     <MapPin className="w-3.5 h-3.5 text-slate-400 mt-0.5 shrink-0" />
                     <div>
-                      <div>{viewingDonor.address_line1}</div>
-                      {viewingDonor.address_line2 && <div>{viewingDonor.address_line2}</div>}
+                      <div>{activeViewingDonor.address_line1}</div>
+                      {activeViewingDonor.address_line2 && <div>{activeViewingDonor.address_line2}</div>}
                       <div>
-                        {[viewingDonor.city, viewingDonor.state, viewingDonor.postal_code]
+                        {[activeViewingDonor.city, activeViewingDonor.state, activeViewingDonor.postal_code]
                           .filter(Boolean)
                           .join(', ')}
                       </div>
@@ -917,7 +924,7 @@ export const DonorsView: React.FC<{
                   <button
                     type="button"
                     onClick={() => {
-                      const donorToEdit = viewingDonor;
+                      const donorToEdit = activeViewingDonor;
                       setViewingDonor(null);
                       setEditingDonor(donorToEdit);
                       setFormOpen(true);
@@ -934,18 +941,18 @@ export const DonorsView: React.FC<{
                 <div className="space-y-1">
                   <p className="text-xs font-bold uppercase text-emerald-800">Giving Summary</p>
                   <p className="text-2xl font-bold text-emerald-950">
-                    {formatCurrency(viewingDonor.total_donated, sym)}
+                    {formatCurrency(activeViewingDonor.total_donated, sym)}
                   </p>
                   <p className="text-xs text-emerald-800">
-                    {viewingDonor.donation_count || 0} lifetime gifts • YTD:{' '}
-                    {formatCurrency(viewingDonor.ytd_donated, sym)}
+                    {activeViewingDonor.donation_count || 0} lifetime gifts • YTD:{' '}
+                    {formatCurrency(activeViewingDonor.ytd_donated, sym)}
                   </p>
                 </div>
                 <div className="pt-3 mt-auto">
                   <button
                     type="button"
                     onClick={() => {
-                      const id = viewingDonor.id;
+                      const id = activeViewingDonor.id;
                       setViewingDonor(null);
                       onOpenNewDonationForDonor(id);
                     }}
@@ -958,16 +965,16 @@ export const DonorsView: React.FC<{
 
               <div className="bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-1.5 text-xs text-slate-600">
                 <p className="font-bold uppercase text-slate-500">Preferences &amp; Notes</p>
-                <div>Preferred Contact: {viewingDonor.preferred_contact}</div>
+                <div>Preferred Contact: {activeViewingDonor.preferred_contact}</div>
                 <div>
-                  Mail Opt-In: {viewingDonor.opt_in_mail ? 'Yes' : 'No'} • Email Opt-In:{' '}
-                  {viewingDonor.opt_in_email ? 'Yes' : 'No'}
+                  Mail Opt-In: {activeViewingDonor.opt_in_mail ? 'Yes' : 'No'} • Email Opt-In:{' '}
+                  {activeViewingDonor.opt_in_email ? 'Yes' : 'No'}
                 </div>
-                {viewingDonor.employer && <div>Employer: {viewingDonor.employer}</div>}
-                {viewingDonor.tags && <div>Tags: {viewingDonor.tags}</div>}
-                {viewingDonor.notes && (
+                {activeViewingDonor.employer && <div>Employer: {activeViewingDonor.employer}</div>}
+                {activeViewingDonor.tags && <div>Tags: {activeViewingDonor.tags}</div>}
+                {activeViewingDonor.notes && (
                   <p className="text-slate-700 italic pt-1 border-t border-slate-200 mt-1">
-                    "{viewingDonor.notes}"
+                    "{activeViewingDonor.notes}"
                   </p>
                 )}
               </div>

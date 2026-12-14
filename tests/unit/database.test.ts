@@ -1153,6 +1153,27 @@ describe('DonorDatabase & Non-Profit Stewardship Logic', () => {
     expect(renamed.code).toBe('ANON-202');
     expect(db.getDonor(mapped.donor_id!)?.display_name).toBe('ANON-202');
 
+    // 8. Editing Tier / Type / Status on a coded donor from the Donor Directory (updateDonor)
+    // persists across listDonors() and syncs back to anonymous_donor_codes without reverting
+    db.updateDonor(mapped.donor_id!, {
+      donor_type: 'Business',
+      donor_tier: 'Board Member',
+      status: 'Active',
+    });
+    const refreshedCodedDonor = db
+      .listDonors()
+      .find((d) => d.id === mapped.donor_id!)!;
+    expect(refreshedCodedDonor.donor_type).toBe('Business');
+    expect(refreshedCodedDonor.donor_tier).toBe('Board Member');
+    expect(refreshedCodedDonor.display_name).toBe('ANON-202');
+    expect(JSON.stringify(refreshedCodedDonor)).not.toContain('Miller');
+
+    const syncedAnonEntry = db.getAnonymousDonorCode(mapped.id)!;
+    expect(syncedAnonEntry.donor_type).toBe('Business');
+    expect(syncedAnonEntry.donor_tier).toBe('Board Member');
+    expect(syncedAnonEntry.first_name).toBe('Robert & Susan');
+    expect(syncedAnonEntry.last_name).toBe('Miller');
+
     // Deleting a coded donor from Donor Directory while still mapped is blocked
     expect(() => db.deleteDonor(mapped.donor_id!)).toThrow(/Cannot delete coded anonymous donor/i);
 
