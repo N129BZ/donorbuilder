@@ -1031,6 +1031,7 @@ export const App: React.FC = () => {
             setCurrentUser(null);
             setInitialLoaded(false);
             setAdminSettingsAuthorized(false);
+            setAdminAnonAuthorized(false);
             setView('dashboard');
           }}
         />
@@ -1380,6 +1381,7 @@ export const App: React.FC = () => {
                   setCurrentUser(null);
                   setInitialLoaded(false);
                   setAdminSettingsAuthorized(false);
+                  setAdminAnonAuthorized(false);
                   setView('dashboard');
                 }}
                 className="app-sidebar-control inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium transition"
