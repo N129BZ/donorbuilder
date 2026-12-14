@@ -1254,7 +1254,17 @@ export const App: React.FC = () => {
         }`}
       >
         <div className="app-sidebar-divider px-5 py-4 flex items-center justify-between gap-3 border-b">
-          <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={() => {
+              setHighlightAdminZeroOut(false);
+              setView('dashboard');
+              setMobileNavOpen(false);
+            }}
+            title="Return to Dashboard"
+            aria-label="Return to Dashboard"
+            className="flex items-center gap-3 min-w-0 text-left rounded-xl cursor-pointer hover:opacity-90 active:scale-[0.99] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+          >
             <img
               src="./images/donorbuilder-icon.svg"
               alt="DonorBuilder"
@@ -1268,7 +1278,7 @@ export const App: React.FC = () => {
                 Donor CRM &amp; Grant Management
               </div>
             </div>
-          </div>
+          </button>
           <button
             type="button"
             onClick={() => setMobileNavOpen(false)}
