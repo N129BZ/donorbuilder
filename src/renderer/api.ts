@@ -26,7 +26,10 @@ import type {
   MailingRecipient,
   MenuCommand,
   OrgSettings,
+  PasswordResetTokenVerification,
   ReportsBundle,
+  SmtpSettings,
+  SmtpSettingsInput,
   ThankYouMethod,
   UpdateUserInput,
   UserRole,
@@ -101,6 +104,9 @@ export interface DonorApi {
   getCurrentUser(): Promise<AppUser | null>;
   login(username: string, password: string): Promise<AppUser | null>;
   logout(): Promise<{ ok: boolean }>;
+  requestPasswordReset(email: string): Promise<{ ok: boolean; message: string }>;
+  verifyPasswordResetToken(token: string): Promise<PasswordResetTokenVerification>;
+  resetPasswordWithToken(token: string, newPassword: string): Promise<{ ok: boolean }>;
   changeOwnPassword(currentPassword: string, newPassword: string): Promise<{ ok: boolean }>;
   updateUserPreferences(prefs: UserThemePreferences): Promise<AppUser>;
   listUsers(): Promise<AppUser[]>;
@@ -113,6 +119,9 @@ export interface DonorApi {
   onUnauthorized(callback: () => void): () => void;
 
   getAdminStatus(): Promise<AdminStatus>;
+  getSmtpSettings(): Promise<SmtpSettings>;
+  updateSmtpSettings(input: SmtpSettingsInput): Promise<SmtpSettings>;
+  sendTestSmtpEmail(toEmail: string): Promise<{ ok: boolean; sentTo: string }>;
   setupAdminPassphrase(passphrase: string): Promise<AdminStatus>;
   verifyAdminPassphrase(passphrase: string): Promise<boolean>;
   changeAdminPassphrase(
@@ -605,6 +614,24 @@ class HttpDonorApi implements DonorApi {
     return requestJson('/api/admin/status');
   }
 
+  getSmtpSettings(): Promise<SmtpSettings> {
+    return requestJson('/api/admin/smtp-settings');
+  }
+
+  updateSmtpSettings(input: SmtpSettingsInput): Promise<SmtpSettings> {
+    return requestJson('/api/admin/smtp-settings', {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    });
+  }
+
+  sendTestSmtpEmail(toEmail: string): Promise<{ ok: boolean; sentTo: string }> {
+    return requestJson('/api/admin/smtp-settings/test', {
+      method: 'POST',
+      body: JSON.stringify({ toEmail }),
+    });
+  }
+
   setupAdminPassphrase(passphrase: string): Promise<AdminStatus> {
     return requestJson('/api/admin/setup-passphrase', {
       method: 'POST',
@@ -1015,6 +1042,24 @@ class HttpDonorApi implements DonorApi {
     clearTabSessionMarkers();
     return requestJson('/api/auth/logout', {
       method: 'POST',
+    });
+  }
+
+  requestPasswordReset(email: string): Promise<{ ok: boolean; message: string }> {
+    return requestJson('/api/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  }
+
+  verifyPasswordResetToken(token: string): Promise<PasswordResetTokenVerification> {
+    return requestJson(`/api/auth/reset-password/verify${buildQuery({ token })}`);
+  }
+
+  resetPasswordWithToken(token: string, newPassword: string): Promise<{ ok: boolean }> {
+    return requestJson('/api/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token, newPassword }),
     });
   }
 

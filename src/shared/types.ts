@@ -598,6 +598,7 @@ export type UserRole = 'admin' | 'user';
 export interface AppUser {
   username: string;
   display_name: string;
+  email: string;
   role: UserRole;
   active: boolean;
   must_change_password?: boolean;
@@ -611,6 +612,7 @@ export interface AppUser {
 export interface CreateUserInput {
   username: string;
   display_name: string;
+  email?: string;
   password?: string;
   role: UserRole;
   must_change_password?: boolean;
@@ -618,6 +620,7 @@ export interface CreateUserInput {
 
 export interface UpdateUserInput {
   display_name?: string;
+  email?: string;
   role?: UserRole;
   active?: boolean;
   password?: string;
@@ -629,6 +632,37 @@ export interface AdminStatus {
   usingDefaultPassphrase?: boolean;
   isDatabaseEmpty: boolean;
   orgInitialized: boolean;
+  passwordResetEnabled?: boolean;
+}
+
+export interface SmtpSettings {
+  smtp_host: string;
+  smtp_port: number;
+  smtp_secure: boolean;
+  smtp_user: string;
+  has_password: boolean;
+  smtp_from_email: string;
+  smtp_from_name: string;
+  app_base_url: string;
+  enabled: boolean;
+}
+
+export interface SmtpSettingsInput {
+  smtp_host: string;
+  smtp_port: number;
+  smtp_secure: boolean;
+  smtp_user: string;
+  smtp_pass?: string;
+  clear_password?: boolean;
+  smtp_from_email: string;
+  smtp_from_name: string;
+  app_base_url: string;
+}
+
+export interface PasswordResetTokenVerification {
+  valid: boolean;
+  username?: string;
+  display_name?: string;
 }
 
 export interface ImportSummary {

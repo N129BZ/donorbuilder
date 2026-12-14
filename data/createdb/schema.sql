@@ -56,6 +56,17 @@ CREATE TABLE IF NOT EXISTS user_sessions (
 );
 
 -- ----------------------------------------------------------------------------
+-- 4b. Single-Use Password Reset Tokens (SHA-256 Hashed Reset Tokens)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+  token_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at TEXT NOT NULL,
+  used_at TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- ----------------------------------------------------------------------------
 -- 5. Designated Funds & Campaigns
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS funds (
@@ -282,6 +293,8 @@ CREATE INDEX IF NOT EXISTS idx_community_category ON community_contacts(category
 CREATE INDEX IF NOT EXISTS idx_community_status ON community_contacts(status);
 CREATE INDEX IF NOT EXISTS idx_user_sessions_user_id ON user_sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_user_sessions_expires_at ON user_sessions(expires_at);
+CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_user_id ON password_reset_tokens(user_id);
+CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_expires_at ON password_reset_tokens(expires_at);
 
 -- ----------------------------------------------------------------------------
 -- Default Blank Organization Settings

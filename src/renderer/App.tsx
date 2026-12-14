@@ -60,6 +60,7 @@ import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { ImportCenterModal } from './components/ImportCenterModal';
 import { WelcomeOnboardingView } from './views/WelcomeOnboardingView';
 import { LoginView } from './views/LoginView';
+import { ResetPasswordView } from './views/ResetPasswordView';
 import { ForcePasswordChangeView } from './views/ForcePasswordChangeView';
 import { AdminConsoleView } from './views/AdminConsoleView';
 import { AnonymousDonorCodesView } from './views/AnonymousDonorCodesView';
@@ -132,6 +133,15 @@ const fallbackOrg: OrgSettings = {
 
 export const App: React.FC = () => {
   const [authChecked, setAuthChecked] = useState(false);
+  const [resetToken, setResetToken] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      return new URLSearchParams(window.location.search).get('reset_token')?.trim() || '';
+    } catch {
+      return '';
+    }
+  });
+  const [prefillLoginUsername, setPrefillLoginUsername] = useState('');
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const [initialLoaded, setInitialLoaded] = useState(false);
   const [currentUser, setCurrentUser] = useState<AppUser | null>(null);
@@ -236,6 +246,7 @@ export const App: React.FC = () => {
           prev &&
           prev.username === userData.username &&
           prev.display_name === userData.display_name &&
+          prev.email === userData.email &&
           prev.role === userData.role &&
           prev.active === userData.active &&
           Boolean(prev.must_change_password) === Boolean(userData.must_change_password) &&
@@ -277,6 +288,7 @@ export const App: React.FC = () => {
           prev &&
           prev.username === userData.username &&
           prev.display_name === userData.display_name &&
+          prev.email === userData.email &&
           prev.role === userData.role &&
           prev.active === userData.active &&
           Boolean(prev.must_change_password) === Boolean(userData.must_change_password) &&
@@ -998,12 +1010,51 @@ export const App: React.FC = () => {
     );
   }
 
+  if (resetToken) {
+    return (
+      <>
+        <ResetPasswordView
+          token={resetToken}
+          onReturnToLogin={async (usernameHint) => {
+            if (typeof window !== 'undefined') {
+              try {
+                const url = new URL(window.location.href);
+                url.searchParams.delete('reset_token');
+                const nextUrl =
+                  url.pathname + (url.searchParams.toString() ? `?${url.searchParams.toString()}` : '') + url.hash;
+                window.history.replaceState({}, '', nextUrl);
+              } catch {
+                // Ignore URL rewrite errors
+              }
+            }
+            setResetToken('');
+            setPrefillLoginUsername(usernameHint || '');
+            setCurrentUser(null);
+            setInitialLoaded(false);
+            try {
+              const latestStatus = await api.getAdminStatus();
+              setAdminStatus(latestStatus);
+            } catch {
+              // Ignore status refresh failure
+            }
+          }}
+        />
+        <ToastStack
+          toasts={toasts}
+          onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
+        />
+      </>
+    );
+  }
+
   if (!currentUser) {
     return (
       <>
         <LoginView
           adminStatus={adminStatus}
+          initialUsername={prefillLoginUsername}
           onLoginSuccess={(user) => {
+            setPrefillLoginUsername('');
             setInitialLoaded(false);
             setCurrentUser(user);
           }}

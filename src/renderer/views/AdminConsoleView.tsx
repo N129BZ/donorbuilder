@@ -20,11 +20,15 @@ import {
   ShieldCheck,
   Save,
   Lock,
+  Mail,
+  Send,
+  Globe,
 } from 'lucide-react';
 import type {
   AdminStatus,
   AppUser,
   OrgSettings,
+  SmtpSettings,
   UserRole,
 } from '../../shared/types';
 import type { AppInfo } from '../api';
@@ -111,13 +115,50 @@ export const AdminConsoleView: React.FC<{
     const [users, setUsers] = useState<AppUser[]>([]);
     const [newUsername, setNewUsername] = useState('');
     const [newDisplayName, setNewDisplayName] = useState('');
+    const [newUserEmail, setNewUserEmail] = useState('');
     const [newUserPassword, setNewUserPassword] = useState('password');
     const [newUserRole, setNewUserRole] = useState<UserRole>('user');
     const [userBusy, setUserBusy] = useState(false);
     const [resetPwTarget, setResetPwTarget] = useState<string | null>(null);
     const [resetPwValue, setResetPwValue] = useState('');
+    const [editEmailTarget, setEditEmailTarget] = useState<string | null>(null);
+    const [editEmailValue, setEditEmailValue] = useState('');
     const [deleteUserTarget, setDeleteUserTarget] = useState<AppUser | null>(null);
     const [deleteUserBusy, setDeleteUserBusy] = useState(false);
+
+    // Outbound Email / SMTP Settings State
+    const [smtpLoaded, setSmtpLoaded] = useState(false);
+    const [smtpEnabled, setSmtpEnabled] = useState(false);
+    const [smtpHost, setSmtpHost] = useState('');
+    const [smtpPort, setSmtpPort] = useState('587');
+    const [smtpSecure, setSmtpSecure] = useState(false);
+    const [smtpUser, setSmtpUser] = useState('');
+    const [smtpPass, setSmtpPass] = useState('');
+    const [smtpHasStoredPass, setSmtpHasStoredPass] = useState(false);
+    const [smtpClearPass, setSmtpClearPass] = useState(false);
+    const [showSmtpPass, setShowSmtpPass] = useState(false);
+    const [smtpFromEmail, setSmtpFromEmail] = useState('');
+    const [smtpFromName, setSmtpFromName] = useState('');
+    const [smtpAppBaseUrl, setSmtpAppBaseUrl] = useState('');
+    const [smtpBusy, setSmtpBusy] = useState(false);
+    const [testEmailTo, setTestEmailTo] = useState('');
+    const [testEmailBusy, setTestEmailBusy] = useState(false);
+
+    const applySmtpToForm = (cfg: SmtpSettings) => {
+      setSmtpEnabled(cfg.enabled);
+      setSmtpHost(cfg.smtp_host);
+      setSmtpPort(String(cfg.smtp_port || 587));
+      setSmtpSecure(Boolean(cfg.smtp_secure));
+      setSmtpUser(cfg.smtp_user);
+      setSmtpHasStoredPass(Boolean(cfg.has_password));
+      setSmtpPass('');
+      setSmtpClearPass(false);
+      setSmtpFromEmail(cfg.smtp_from_email);
+      setSmtpFromName(cfg.smtp_from_name);
+      setSmtpAppBaseUrl(cfg.app_base_url);
+      setTestEmailTo((prev) => prev || currentUser.email || cfg.smtp_from_email || '');
+      setSmtpLoaded(true);
+    };
 
     const refreshUsers = async () => {
       try {
@@ -128,8 +169,18 @@ export const AdminConsoleView: React.FC<{
       }
     };
 
+    const refreshSmtpSettings = async () => {
+      try {
+        const cfg = await api.getSmtpSettings();
+        applySmtpToForm(cfg);
+      } catch (err) {
+        onNotify('error', (err as Error).message);
+      }
+    };
+
     useEffect(() => {
       refreshUsers();
+      refreshSmtpSettings();
     }, []);
 
     // Independent Partial Zero-Out State (Donors vs. Community)
@@ -639,7 +690,7 @@ export const AdminConsoleView: React.FC<{
                 User Accounts &amp; Admin Rights
               </h2>
               <p className="text-xs text-slate-500">
-                Create app logins for team members and grant or revoke Administrator rights. New logins default to <code className="font-mono font-semibold text-slate-700">password</code> (accounts using the default <code className="font-mono font-semibold text-slate-700">password</code> are prompted to change it on sign-in).
+                Create app logins for team members, assign recovery email addresses for self-service password resets, and grant or revoke Administrator rights. New logins default to <code className="font-mono font-semibold text-slate-700">password</code> (accounts using the default <code className="font-mono font-semibold text-slate-700">password</code> are prompted to change it on sign-in).
               </p>
             </div>
           </div>
@@ -653,11 +704,13 @@ export const AdminConsoleView: React.FC<{
                 await api.createUser({
                   username: newUsername,
                   display_name: newDisplayName,
+                  email: newUserEmail.trim() || undefined,
                   password: chosenPassword,
                   role: newUserRole,
                 });
                 setNewUsername('');
                 setNewDisplayName('');
+                setNewUserEmail('');
                 setNewUserPassword('password');
                 setNewUserRole('user');
                 await refreshUsers();
@@ -673,7 +726,7 @@ export const AdminConsoleView: React.FC<{
                 setUserBusy(false);
               }
             }}
-            className="grid grid-cols-1 sm:grid-cols-5 gap-3 items-end bg-slate-50 p-4 rounded-xl border border-slate-200"
+            className="grid grid-cols-1 sm:grid-cols-6 gap-3 items-end bg-slate-50 p-4 rounded-xl border border-slate-200"
             autoComplete="off"
           >
             <div>
@@ -696,6 +749,16 @@ export const AdminConsoleView: React.FC<{
                 placeholder="e.g. Jane Doe"
                 value={newDisplayName}
                 onChange={(e) => setNewDisplayName(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Email (Recovery)</label>
+              <input
+                type="email"
+                className={inputCls}
+                placeholder="jane@example.org"
+                value={newUserEmail}
+                onChange={(e) => setNewUserEmail(e.target.value)}
               />
             </div>
             <div>
@@ -743,8 +806,8 @@ export const AdminConsoleView: React.FC<{
                   key={u.username}
                   className="p-3.5 flex flex-wrap items-center justify-between gap-3 bg-white"
                 >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-semibold text-slate-900">
                         {u.display_name}
                       </span>
@@ -775,9 +838,80 @@ export const AdminConsoleView: React.FC<{
                         </span>
                       )}
                     </div>
+                    <div className="flex items-center gap-1.5 text-xs text-slate-500">
+                      <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      {u.email ? (
+                        <span className="text-slate-700">{u.email}</span>
+                      ) : (
+                        <span className="italic text-slate-400">
+                          No recovery email set (cannot receive Forgot Password link)
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    {editEmailTarget === u.username && !isProtectedAdminRow ? (
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="email"
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder="user@yourdomain.org"
+                          className="px-2.5 py-1 text-xs border border-slate-300 rounded-lg w-48"
+                          value={editEmailValue}
+                          onChange={(e) => setEditEmailValue(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await api.updateUser(u.username, {
+                                email: editEmailValue.trim(),
+                              });
+                              setEditEmailTarget(null);
+                              setEditEmailValue('');
+                              await refreshUsers();
+                              onNotify(
+                                'success',
+                                editEmailValue.trim()
+                                  ? `Recovery email updated for @${u.username}`
+                                  : `Recovery email cleared for @${u.username}`
+                              );
+                            } catch (err) {
+                              onNotify('error', (err as Error).message);
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditEmailTarget(null);
+                            setEditEmailValue('');
+                          }}
+                          className="px-2 py-1 rounded-lg border border-slate-300 text-xs text-slate-600 hover:bg-slate-50"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={isProtectedAdminRow}
+                        onClick={() => {
+                          setEditEmailTarget(u.username);
+                          setEditEmailValue(u.email || '');
+                          setResetPwTarget(null);
+                        }}
+                        className="px-2.5 py-1 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                      >
+                        {u.email ? 'Edit Email' : 'Set Email'}
+                      </button>
+                    )}
+
                     {resetPwTarget === u.username && !isProtectedAdminRow ? (
                       <div className="flex items-center gap-1.5">
                         <input
@@ -827,6 +961,7 @@ export const AdminConsoleView: React.FC<{
                         onClick={() => {
                           setResetPwTarget(u.username);
                           setResetPwValue(!isSelf && !isMasterAdminRow ? 'password' : '');
+                          setEditEmailTarget(null);
                         }}
                         className="px-2.5 py-1 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
                       >
@@ -892,6 +1027,346 @@ export const AdminConsoleView: React.FC<{
               );
             })}
           </div>
+        </div>
+
+        {/* OUTBOUND EMAIL & PASSWORD RESET (SMTP) SETTINGS */}
+        <div
+          data-testid="admin-section-smtp-settings"
+          className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5 shadow-xs"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3">
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-lg bg-emerald-50 text-emerald-700 shrink-0 mt-0.5">
+                <Mail className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base font-bold text-slate-900">
+                    Outbound Email &amp; Password Reset (SMTP)
+                  </h2>
+                  {smtpLoaded && (
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                        smtpEnabled
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {smtpEnabled ? 'Enabled' : 'Not Configured'}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Configure Google Workspace (or any SMTP server) so users with a recovery email address can request a 30-minute single-use password reset link from the Sign In screen.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSmtpHost('smtp.gmail.com');
+                  setSmtpPort('587');
+                  setSmtpSecure(false);
+                }}
+                className="px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-semibold hover:bg-emerald-100"
+              >
+                Google Workspace App Password Preset
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSmtpHost('smtp-relay.gmail.com');
+                  setSmtpPort('587');
+                  setSmtpSecure(false);
+                }}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50"
+              >
+                Google SMTP Relay Preset
+              </button>
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 text-xs text-slate-600 space-y-1">
+            <div className="font-semibold text-slate-800">
+              Google Workspace for Nonprofits Quick Setup:
+            </div>
+            <div>
+              1. Create or pick a mailbox (e.g.{' '}
+              <code className="font-mono font-semibold text-slate-800">noreply@yourdomain.org</code>
+              ), turn on <strong>2-Step Verification</strong>, and generate a 16-character{' '}
+              <strong>App Password</strong> under <em>Google Account &rarr; Security &rarr; App passwords</em>.
+            </div>
+            <div>
+              2. Click <strong>Google Workspace App Password Preset</strong> above, enter that email as both <strong>SMTP Username</strong> and <strong>From Email Address</strong>, paste the 16-character App Password, save, and click <strong>Send Test Email</strong>.
+            </div>
+          </div>
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setSmtpBusy(true);
+              try {
+                const updated = await api.updateSmtpSettings({
+                  smtp_host: smtpHost,
+                  smtp_port: Number(smtpPort) || 587,
+                  smtp_secure: smtpSecure,
+                  smtp_user: smtpUser,
+                  smtp_pass: smtpPass.trim() ? smtpPass : undefined,
+                  clear_password: smtpClearPass,
+                  smtp_from_email: smtpFromEmail,
+                  smtp_from_name: smtpFromName,
+                  app_base_url: smtpAppBaseUrl,
+                });
+                applySmtpToForm(updated);
+                await onRefreshAdminStatus();
+                onNotify(
+                  'success',
+                  updated.enabled
+                    ? 'Outbound email & password reset settings saved'
+                    : 'SMTP settings saved (enter SMTP Host and From Email to enable password resets)'
+                );
+              } catch (err) {
+                onNotify('error', (err as Error).message);
+              } finally {
+                setSmtpBusy(false);
+              }
+            }}
+            autoComplete="off"
+            className="space-y-4"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className={labelCls}>SMTP Host</label>
+                <input
+                  type="text"
+                  className={inputCls}
+                  placeholder="smtp.gmail.com"
+                  value={smtpHost}
+                  onChange={(e) => setSmtpHost(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className={labelCls}>SMTP Port</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={65535}
+                  className={inputCls}
+                  placeholder="587"
+                  value={smtpPort}
+                  onChange={(e) => setSmtpPort(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className={labelCls}>TLS / Encryption Mode</label>
+                <select
+                  className={inputCls}
+                  value={smtpSecure ? 'ssl' : 'starttls'}
+                  onChange={(e) => {
+                    const useImplicitTls = e.target.value === 'ssl';
+                    setSmtpSecure(useImplicitTls);
+                    if (useImplicitTls && smtpPort === '587') {
+                      setSmtpPort('465');
+                    } else if (!useImplicitTls && smtpPort === '465') {
+                      setSmtpPort('587');
+                    }
+                  }}
+                >
+                  <option value="starttls">STARTTLS — Port 587 (Recommended)</option>
+                  <option value="ssl">Implicit SSL/TLS — Port 465</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className={labelCls}>SMTP Username (Optional for IP Relay)</label>
+                <input
+                  type="text"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className={inputCls}
+                  placeholder="noreply@yourdomain.org"
+                  value={smtpUser}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSmtpUser(val);
+                    if (!smtpFromEmail && val.includes('@')) {
+                      setSmtpFromEmail(val.trim());
+                    }
+                  }}
+                />
+              </div>
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-slate-600">
+                    SMTP Password / 16-Char App Password
+                  </label>
+                  {smtpHasStoredPass && !smtpClearPass && (
+                    <span className="text-[11px] font-semibold text-emerald-700">
+                      Password saved
+                    </span>
+                  )}
+                </div>
+                <div className="relative">
+                  <input
+                    type={showSmtpPass ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    spellCheck={false}
+                    className={`${inputCls} pr-9`}
+                    placeholder={
+                      smtpHasStoredPass && !smtpClearPass
+                        ? 'Leave blank to keep saved password'
+                        : '16-character Google App Password'
+                    }
+                    value={smtpPass}
+                    onChange={(e) => {
+                      setSmtpPass(e.target.value);
+                      if (e.target.value) setSmtpClearPass(false);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowSmtpPass(!showSmtpPass)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                    title={showSmtpPass ? 'Hide password' : 'Show password'}
+                  >
+                    {showSmtpPass ? (
+                      <EyeOff className="w-3.5 h-3.5" />
+                    ) : (
+                      <Eye className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+                {smtpHasStoredPass && (
+                  <label className="inline-flex items-center gap-1.5 mt-1.5 text-[11px] text-slate-600 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={smtpClearPass}
+                      onChange={(e) => {
+                        setSmtpClearPass(e.target.checked);
+                        if (e.target.checked) setSmtpPass('');
+                      }}
+                    />
+                    Clear saved SMTP password on save
+                  </label>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className={labelCls}>From Email Address</label>
+                <input
+                  type="email"
+                  className={inputCls}
+                  placeholder="noreply@yourdomain.org"
+                  value={smtpFromEmail}
+                  onChange={(e) => setSmtpFromEmail(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className={labelCls}>From Display Name</label>
+                <input
+                  type="text"
+                  className={inputCls}
+                  placeholder={org.org_name ? `${org.org_name} — DonorBuilder` : 'DonorBuilder'}
+                  value={smtpFromName}
+                  onChange={(e) => setSmtpFromName(e.target.value)}
+                />
+              </div>
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-slate-600">
+                    Public Application URL
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (typeof window !== 'undefined') {
+                        setSmtpAppBaseUrl(window.location.origin);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-800"
+                  >
+                    <Globe className="w-3 h-3" />
+                    Use Current URL
+                  </button>
+                </div>
+                <input
+                  type="url"
+                  className={inputCls}
+                  placeholder={
+                    typeof window !== 'undefined'
+                      ? window.location.origin
+                      : 'https://donors.yourdomain.org'
+                  }
+                  value={smtpAppBaseUrl}
+                  onChange={(e) => setSmtpAppBaseUrl(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-slate-100">
+              <button
+                type="submit"
+                disabled={smtpBusy}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-60 shadow-xs"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {smtpBusy ? 'Saving...' : 'Save Email Settings'}
+              </button>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="email"
+                  placeholder="Recipient for test email..."
+                  className="px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg w-56 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  value={testEmailTo}
+                  onChange={(e) => setTestEmailTo(e.target.value)}
+                />
+                <button
+                  type="button"
+                  disabled={testEmailBusy || smtpBusy}
+                  onClick={async () => {
+                    if (!testEmailTo.trim()) {
+                      onNotify('error', 'Enter a recipient email address to send a test email.');
+                      return;
+                    }
+                    setTestEmailBusy(true);
+                    try {
+                      // Save current SMTP inputs first so testing works in a single click
+                      const saved = await api.updateSmtpSettings({
+                        smtp_host: smtpHost,
+                        smtp_port: Number(smtpPort) || 587,
+                        smtp_secure: smtpSecure,
+                        smtp_user: smtpUser,
+                        smtp_pass: smtpPass.trim() ? smtpPass : undefined,
+                        clear_password: smtpClearPass,
+                        smtp_from_email: smtpFromEmail,
+                        smtp_from_name: smtpFromName,
+                        app_base_url: smtpAppBaseUrl,
+                      });
+                      applySmtpToForm(saved);
+                      await onRefreshAdminStatus();
+                      const res = await api.sendTestSmtpEmail(testEmailTo.trim());
+                      onNotify('success', `Test email delivered to ${res.sentTo}`);
+                    } catch (err) {
+                      onNotify('error', (err as Error).message);
+                    } finally {
+                      setTestEmailBusy(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-60 shadow-xs"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  {testEmailBusy ? 'Sending Test...' : 'Save & Send Test Email'}
+                </button>
+              </div>
+            </div>
+          </form>
         </div>
 
         {/* DATABASE BACKUP & JSON ARCHIVE EXPORT PANEL */}

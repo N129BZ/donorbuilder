@@ -35,8 +35,11 @@ import type {
   ImportSummary,
   MailingRecipient,
   OrgSettings,
+  PasswordResetTokenVerification,
   ReportsBundle,
   SidebarTheme,
+  SmtpSettings,
+  SmtpSettingsInput,
   TableHeaderTheme,
   ThankYouMethod,
   UpdateUserInput,
@@ -388,6 +391,17 @@ export class DonorDatabase {
       CREATE INDEX IF NOT EXISTS idx_user_sessions_user_id ON user_sessions(user_id);
       CREATE INDEX IF NOT EXISTS idx_user_sessions_expires_at ON user_sessions(expires_at);
 
+      CREATE TABLE IF NOT EXISTS password_reset_tokens (
+        token_hash TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        expires_at TEXT NOT NULL,
+        used_at TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_user_id ON password_reset_tokens(user_id);
+      CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_expires_at ON password_reset_tokens(expires_at);
+
       CREATE TABLE IF NOT EXISTS anonymous_donor_codes (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         code TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -480,6 +494,9 @@ export class DonorDatabase {
 
     // Auto-migrate existing users table if created before newer columns were added
     const userCols = this.db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>;
+    if (!userCols.some((c) => c.name === 'email')) {
+      this.db.exec("ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT '';");
+    }
     if (!userCols.some((c) => c.name === 'must_change_password')) {
       this.db.exec(
         'ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0;'
@@ -2921,7 +2938,89 @@ export class DonorDatabase {
       usingDefaultPassphrase: !hasCustom,
       isDatabaseEmpty: this.isDatabaseEmpty(),
       orgInitialized: Boolean(org.org_initialized),
+      passwordResetEnabled: this.isPasswordResetConfigured(),
     };
+  }
+
+  public isPasswordResetConfigured(): boolean {
+    const host = (this.getAdminSecurityValue('smtp_host') || '').trim();
+    const fromEmail = (this.getAdminSecurityValue('smtp_from_email') || '').trim();
+    return Boolean(host && fromEmail);
+  }
+
+  public getSmtpSettings(): SmtpSettings {
+    const smtp_host = (this.getAdminSecurityValue('smtp_host') || '').trim();
+    const rawPort = Number(this.getAdminSecurityValue('smtp_port') || '587');
+    const smtp_port = Number.isInteger(rawPort) && rawPort >= 1 && rawPort <= 65535 ? rawPort : 587;
+    const smtp_secure = this.getAdminSecurityValue('smtp_secure') === '1';
+    const smtp_user = (this.getAdminSecurityValue('smtp_user') || '').trim();
+    const storedPass = this.getAdminSecurityValue('smtp_pass') || '';
+    const smtp_from_email = (this.getAdminSecurityValue('smtp_from_email') || '').trim().toLowerCase();
+    const smtp_from_name = (this.getAdminSecurityValue('smtp_from_name') || '').trim();
+    const app_base_url = (this.getAdminSecurityValue('app_base_url') || '').trim().replace(/\/+$/, '');
+    return {
+      smtp_host,
+      smtp_port,
+      smtp_secure,
+      smtp_user,
+      has_password: Boolean(storedPass),
+      smtp_from_email,
+      smtp_from_name,
+      app_base_url,
+      enabled: Boolean(smtp_host && smtp_from_email),
+    };
+  }
+
+  public getSmtpTransportConfig(): SmtpSettings & { smtp_pass: string } {
+    return {
+      ...this.getSmtpSettings(),
+      smtp_pass: this.getAdminSecurityValue('smtp_pass') || '',
+    };
+  }
+
+  public updateSmtpSettings(input: SmtpSettingsInput): SmtpSettings {
+    const smtp_host = (input.smtp_host || '').trim();
+    const smtp_port =
+      input.smtp_port !== undefined && String(input.smtp_port).trim() !== ''
+        ? Number(input.smtp_port)
+        : 587;
+    if (!Number.isInteger(smtp_port) || smtp_port < 1 || smtp_port > 65535) {
+      throw new Error('SMTP port must be a valid port number between 1 and 65535.');
+    }
+    const smtp_secure = Boolean(input.smtp_secure);
+    const smtp_user = (input.smtp_user || '').trim();
+    const smtp_from_email = (input.smtp_from_email || '').trim().toLowerCase();
+    if (smtp_from_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(smtp_from_email)) {
+      throw new Error('From Email Address must be a valid email address.');
+    }
+    const smtp_from_name = (input.smtp_from_name || '').trim();
+    const app_base_url = (input.app_base_url || '').trim().replace(/\/+$/, '');
+    if (app_base_url && !/^https?:\/\/.+/i.test(app_base_url)) {
+      throw new Error('Public Application URL must start with http:// or https://.');
+    }
+
+    let nextPass = this.getAdminSecurityValue('smtp_pass') || '';
+    if (input.clear_password) {
+      nextPass = '';
+    } else if (input.smtp_pass !== undefined && input.smtp_pass.trim().length > 0) {
+      const trimmedPass = input.smtp_pass.trim();
+      // Google Workspace App Passwords are displayed in 4-character groups with spaces; strip spaces automatically for Gmail SMTP
+      nextPass =
+        smtp_host.toLowerCase() === 'smtp.gmail.com'
+          ? trimmedPass.replace(/\s+/g, '')
+          : trimmedPass;
+    }
+
+    this.upsertAdminSecurityValue('smtp_host', smtp_host);
+    this.upsertAdminSecurityValue('smtp_port', String(smtp_port));
+    this.upsertAdminSecurityValue('smtp_secure', smtp_secure ? '1' : '0');
+    this.upsertAdminSecurityValue('smtp_user', smtp_user);
+    this.upsertAdminSecurityValue('smtp_pass', nextPass);
+    this.upsertAdminSecurityValue('smtp_from_email', smtp_from_email);
+    this.upsertAdminSecurityValue('smtp_from_name', smtp_from_name);
+    this.upsertAdminSecurityValue('app_base_url', app_base_url);
+
+    return this.getSmtpSettings();
   }
 
   public setupAdminPassphrase(passphrase: string): void {
@@ -4347,10 +4446,32 @@ export class DonorDatabase {
     return (username || '').trim().toLowerCase();
   }
 
+  private normalizeAndValidateUserEmail(rawEmail: string | undefined, excludeUserId?: number): string {
+    const clean = (rawEmail || '').trim().toLowerCase();
+    if (!clean) return '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+      throw new Error('Please enter a valid email address.');
+    }
+    const clash = (
+      excludeUserId !== undefined
+        ? this.db
+            .prepare('SELECT username FROM users WHERE LOWER(TRIM(email)) = ? AND id != ?')
+            .get(clean, excludeUserId)
+        : this.db
+            .prepare('SELECT username FROM users WHERE LOWER(TRIM(email)) = ?')
+            .get(clean)
+    ) as { username?: string } | undefined;
+    if (clash?.username) {
+      throw new Error(`Email "${clean}" is already assigned to @${clash.username}.`);
+    }
+    return clean;
+  }
+
   private mapUserRow(row: Record<string, unknown>): AppUser {
     return {
       username: String(row.username),
       display_name: String(row.display_name || row.username),
+      email: String(row.email || '').trim().toLowerCase(),
       role: row.role === 'admin' ? 'admin' : 'user',
       active: Boolean(row.is_active),
       must_change_password: Boolean(row.must_change_password),
@@ -4407,7 +4528,7 @@ export class DonorDatabase {
   public listUsers(): AppUser[] {
     const rows = this.db
       .prepare(
-        `SELECT id, username, display_name, role, is_active, must_change_password, color_mode, table_header_theme, sidebar_theme, created_at, updated_at
+        `SELECT id, username, display_name, email, role, is_active, must_change_password, color_mode, table_header_theme, sidebar_theme, created_at, updated_at
          FROM users
          ORDER BY CASE WHEN username = 'admin' THEN 0 WHEN role = 'admin' THEN 1 ELSE 2 END, username ASC`
       )
@@ -4420,7 +4541,7 @@ export class DonorDatabase {
     if (!norm) return null;
     const row = this.db
       .prepare(
-        `SELECT id, username, display_name, role, is_active, must_change_password, color_mode, table_header_theme, sidebar_theme, created_at, updated_at
+        `SELECT id, username, display_name, email, role, is_active, must_change_password, color_mode, table_header_theme, sidebar_theme, created_at, updated_at
          FROM users WHERE username = ?`
       )
       .get(norm) as Record<string, unknown> | undefined;
@@ -4438,6 +4559,7 @@ export class DonorDatabase {
     if (existing?.id) {
       throw new Error(`User "${username}" already exists.`);
     }
+    const email = this.normalizeAndValidateUserEmail(input.email);
     const displayName = (input.display_name || '').trim() || username;
     const cleanPass =
       input.password !== undefined && input.password.trim().length > 0
@@ -4455,9 +4577,9 @@ export class DonorDatabase {
     this.db
       .prepare(
         `INSERT INTO users (username, display_name, email, role, password_hash, is_active, must_change_password)
-         VALUES (?, ?, '', ?, ?, 1, ?)`
+         VALUES (?, ?, ?, ?, ?, 1, ?)`
       )
-      .run(username, displayName, role, passwordHash, mustChange ? 1 : 0);
+      .run(username, displayName, email, role, passwordHash, mustChange ? 1 : 0);
 
     const created = this.getUserByUsername(username);
     if (!created) {
@@ -4470,7 +4592,7 @@ export class DonorDatabase {
     const norm = this.normalizeUsername(username);
     const row = this.db
       .prepare(
-        `SELECT id, username, display_name, role, password_hash, is_active, must_change_password
+        `SELECT id, username, display_name, email, role, password_hash, is_active, must_change_password
          FROM users WHERE username = ?`
       )
       .get(norm) as Record<string, unknown> | undefined;
@@ -4524,15 +4646,20 @@ export class DonorDatabase {
       updates.display_name !== undefined
         ? updates.display_name.trim() || norm
         : String(row.display_name || norm);
+    const nextEmail =
+      updates.email !== undefined
+        ? this.normalizeAndValidateUserEmail(updates.email, userId)
+        : String(row.email || '').trim().toLowerCase();
 
     this.db
       .prepare(
         `UPDATE users
-         SET display_name = ?, role = ?, password_hash = ?, is_active = ?, must_change_password = ?, updated_at = datetime('now')
+         SET display_name = ?, email = ?, role = ?, password_hash = ?, is_active = ?, must_change_password = ?, updated_at = datetime('now')
          WHERE id = ?`
       )
       .run(
         displayName,
+        nextEmail,
         nextRole,
         nextPasswordHash,
         nextActive ? 1 : 0,
@@ -4542,6 +4669,7 @@ export class DonorDatabase {
 
     if (!nextActive) {
       this.db.prepare('DELETE FROM user_sessions WHERE user_id = ?').run(userId);
+      this.db.prepare('DELETE FROM password_reset_tokens WHERE user_id = ?').run(userId);
     }
 
     return this.getUserByUsername(norm)!;
@@ -4656,7 +4784,7 @@ export class DonorDatabase {
     if (!norm || !cleanPass) return null;
     const row = this.db
       .prepare(
-        `SELECT id, username, display_name, role, password_hash, is_active, must_change_password, color_mode, table_header_theme, sidebar_theme, created_at, updated_at
+        `SELECT id, username, display_name, email, role, password_hash, is_active, must_change_password, color_mode, table_header_theme, sidebar_theme, created_at, updated_at
          FROM users WHERE username = ?`
       )
       .get(norm) as Record<string, unknown> | undefined;
@@ -4701,7 +4829,7 @@ export class DonorDatabase {
     const tokenHash = this.hashSessionToken(token);
     const row = this.db
       .prepare(
-        `SELECT u.id, u.username, u.display_name, u.role, u.is_active, u.must_change_password, u.color_mode, u.table_header_theme, u.sidebar_theme, u.created_at, u.updated_at, s.expires_at
+        `SELECT u.id, u.username, u.display_name, u.email, u.role, u.is_active, u.must_change_password, u.color_mode, u.table_header_theme, u.sidebar_theme, u.created_at, u.updated_at, s.expires_at
          FROM user_sessions s
          JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = ?`
@@ -4730,5 +4858,126 @@ export class DonorDatabase {
     if (row) {
       this.db.prepare('DELETE FROM user_sessions WHERE user_id = ?').run(row.id);
     }
+  }
+
+  public createPasswordResetToken(
+    email: string,
+    ttlMinutes = 30
+  ): { token: string; expiresAt: string; user: AppUser } | null {
+    const normEmail = (email || '').trim().toLowerCase();
+    if (!normEmail) return null;
+
+    const nowUtc = new Date().toISOString().replace('T', ' ').slice(0, 19);
+    this.db.prepare('DELETE FROM password_reset_tokens WHERE expires_at <= ?').run(nowUtc);
+
+    const row = this.db
+      .prepare(
+        `SELECT id, username, display_name, email, role, is_active, must_change_password, color_mode, table_header_theme, sidebar_theme, created_at, updated_at
+         FROM users
+         WHERE LOWER(TRIM(email)) = ? AND is_active = 1`
+      )
+      .get(normEmail) as Record<string, unknown> | undefined;
+    if (!row) return null;
+
+    const userId = Number(row.id);
+    // Replace any previous pending reset tokens for this user so only the latest link is active
+    this.db.prepare('DELETE FROM password_reset_tokens WHERE user_id = ?').run(userId);
+
+    const token = crypto.randomBytes(32).toString('hex');
+    const tokenHash = this.hashSessionToken(token);
+    const expiresDate = new Date(Date.now() + ttlMinutes * 60 * 1000);
+    const expiresAt = expiresDate.toISOString().replace('T', ' ').slice(0, 19);
+
+    this.db
+      .prepare(
+        'INSERT INTO password_reset_tokens (token_hash, user_id, expires_at, used_at) VALUES (?, ?, ?, ?)'
+      )
+      .run(tokenHash, userId, expiresAt, '');
+
+    return {
+      token,
+      expiresAt,
+      user: this.mapUserRow(row),
+    };
+  }
+
+  public verifyPasswordResetToken(token: string): PasswordResetTokenVerification {
+    const clean = (token || '').trim();
+    if (!clean) return { valid: false };
+    const tokenHash = this.hashSessionToken(clean);
+    const row = this.db
+      .prepare(
+        `SELECT r.expires_at, r.used_at, u.username, u.display_name, u.is_active
+         FROM password_reset_tokens r
+         JOIN users u ON u.id = r.user_id
+         WHERE r.token_hash = ?`
+      )
+      .get(tokenHash) as Record<string, unknown> | undefined;
+    if (!row) return { valid: false };
+    const nowUtc = new Date().toISOString().replace('T', ' ').slice(0, 19);
+    if (
+      !Boolean(row.is_active) ||
+      Boolean(String(row.used_at || '').trim()) ||
+      String(row.expires_at) <= nowUtc
+    ) {
+      return { valid: false };
+    }
+    return {
+      valid: true,
+      username: String(row.username),
+      display_name: String(row.display_name || row.username),
+    };
+  }
+
+  public consumePasswordResetToken(token: string, newPassword: string): AppUser {
+    const cleanToken = (token || '').trim();
+    const cleanPass = (newPassword || '').trim();
+    if (!cleanToken) {
+      throw new Error('This password reset link is invalid or has expired. Please request a new link.');
+    }
+    if (cleanPass.length < 4) {
+      throw new Error('Password must be at least 4 characters long.');
+    }
+
+    const tokenHash = this.hashSessionToken(cleanToken);
+    const row = this.db
+      .prepare(
+        `SELECT r.user_id, r.expires_at, r.used_at, u.username, u.is_active
+         FROM password_reset_tokens r
+         JOIN users u ON u.id = r.user_id
+         WHERE r.token_hash = ?`
+      )
+      .get(tokenHash) as Record<string, unknown> | undefined;
+
+    const nowUtc = new Date().toISOString().replace('T', ' ').slice(0, 19);
+    if (
+      !row ||
+      !Boolean(row.is_active) ||
+      Boolean(String(row.used_at || '').trim()) ||
+      String(row.expires_at) <= nowUtc
+    ) {
+      throw new Error('This password reset link is invalid or has expired. Please request a new link.');
+    }
+
+    const username = String(row.username);
+    if (username !== 'admin' && cleanPass === DonorDatabase.DEFAULT_NEW_USER_PASSWORD) {
+      throw new Error('Please choose a new password other than the default "password".');
+    }
+
+    const userId = Number(row.user_id);
+    const updated = this.updateUser(username, {
+      password: cleanPass,
+      must_change_password: false,
+    });
+
+    this.db
+      .prepare("UPDATE password_reset_tokens SET used_at = datetime('now') WHERE token_hash = ?")
+      .run(tokenHash);
+    this.db
+      .prepare('DELETE FROM password_reset_tokens WHERE user_id = ? AND token_hash != ?')
+      .run(userId, tokenHash);
+    this.db.prepare('DELETE FROM user_sessions WHERE user_id = ?').run(userId);
+
+    return updated;
   }
 }

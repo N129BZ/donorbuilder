@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DonorDatabase } from './database';
+import { sendPasswordResetEmail, sendTestSmtpEmail } from './mailer';
 import { seedDemoData } from './seed';
 import { parseCsvWithHeaders } from '../shared/formatters';
 import type { AppUser, CsvImportTarget, CsvPreviewResult } from '../shared/types';
@@ -160,12 +161,122 @@ app.get('/api/admin/status', (_req, res) => {
   res.json(db.getAdminStatus());
 });
 
+// Rate limiting for public password-reset endpoints (sliding 15-minute window per IP)
+const PASSWORD_RESET_WINDOW_MS = 15 * 60 * 1000;
+const PASSWORD_RESET_MAX_ATTEMPTS = 10;
+const passwordResetAttempts = new Map<string, number[]>();
+
+export function clearPasswordResetRateLimit(): void {
+  passwordResetAttempts.clear();
+}
+
+function checkPasswordResetRateLimit(req: Request): boolean {
+  const ip =
+    String(req.headers['x-forwarded-for'] || '')
+      .split(',')[0]
+      .trim() ||
+    req.socket.remoteAddress ||
+    'unknown';
+  const now = Date.now();
+  const recent = (passwordResetAttempts.get(ip) || []).filter(
+    (ts) => now - ts < PASSWORD_RESET_WINDOW_MS
+  );
+  if (recent.length >= PASSWORD_RESET_MAX_ATTEMPTS) {
+    passwordResetAttempts.set(ip, recent);
+    return false;
+  }
+  recent.push(now);
+  passwordResetAttempts.set(ip, recent);
+  return true;
+}
+
+function resolvePublicAppBaseUrl(req: Request, configuredBaseUrl: string): string {
+  if (configuredBaseUrl) {
+    return configuredBaseUrl.replace(/\/+$/, '');
+  }
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '')
+    .split(',')[0]
+    .trim();
+  const proto = forwardedProto || req.protocol || 'http';
+  const host = req.get('host') || `localhost:${PORT}`;
+  return `${proto}://${host}`;
+}
+
+app.post('/api/auth/forgot-password', async (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    res.status(400).json({ error: 'Please enter a valid email address.' });
+    return;
+  }
+  if (!db.isPasswordResetConfigured()) {
+    res.status(503).json({
+      error:
+        'Email password reset has not been configured yet. Please contact your administrator to reset your password.',
+    });
+    return;
+  }
+  if (!checkPasswordResetRateLimit(req)) {
+    res.status(429).json({
+      error: 'Too many password reset requests. Please wait a few minutes and try again.',
+    });
+    return;
+  }
+
+  const genericMessage =
+    'If an active account is associated with that email address, a password reset link has been sent.';
+  const issued = db.createPasswordResetToken(email, 30);
+  if (issued) {
+    const smtpConfig = db.getSmtpTransportConfig();
+    const org = db.getOrgSettings();
+    const baseUrl = resolvePublicAppBaseUrl(req, smtpConfig.app_base_url);
+    const resetUrl = `${baseUrl}/?reset_token=${encodeURIComponent(issued.token)}`;
+    try {
+      await sendPasswordResetEmail({
+        config: smtpConfig,
+        toEmail: issued.user.email,
+        username: issued.user.username,
+        displayName: issued.user.display_name,
+        orgName: org.org_name || '',
+        resetUrl,
+        expiresMinutes: 30,
+      });
+    } catch (err) {
+      console.error('Failed to deliver password reset email:', err);
+    }
+  }
+
+  res.json({ ok: true, message: genericMessage });
+});
+
+app.get('/api/auth/reset-password/verify', (req, res) => {
+  const token = String(req.query.token || '');
+  res.json(db.verifyPasswordResetToken(token));
+});
+
+app.post('/api/auth/reset-password', (req, res) => {
+  if (!checkPasswordResetRateLimit(req)) {
+    res.status(429).json({
+      error: 'Too many password reset attempts. Please wait a few minutes and try again.',
+    });
+    return;
+  }
+  const token = String(req.body?.token || '');
+  const newPassword = String(req.body?.newPassword || '');
+  db.consumePasswordResetToken(token, newPassword);
+  clearSessionCookie(res);
+  broadcastDbChanged();
+  res.json({ ok: true });
+});
+
 // Require authentication for all remaining /api/* routes
 app.use('/api', (req: Request, res: Response, next: NextFunction) => {
   if (
     req.path === '/auth/current-user' ||
     req.path === '/auth/login' ||
     req.path === '/auth/logout' ||
+    req.path === '/auth/forgot-password' ||
+    req.path === '/auth/reset-password/verify' ||
+    req.path === '/auth/reset-password' ||
     req.path === '/admin/status'
   ) {
     next();
@@ -219,6 +330,7 @@ app.post('/api/users', (req, res) => {
   const created = db.createUser({
     username: String(req.body?.username || ''),
     display_name: String(req.body?.display_name || ''),
+    email: req.body?.email !== undefined ? String(req.body.email) : undefined,
     role: req.body?.role === 'admin' ? 'admin' : 'user',
     password: rawPass || undefined,
   });
@@ -296,6 +408,50 @@ app.post('/api/admin/verify-passphrase', (req, res) => {
   if (!admin) return;
   const ok = db.verifyAdminPassphrase(String(req.body?.passphrase || ''), admin.username);
   res.json({ ok });
+});
+
+// Admin-only Outbound Email (SMTP) Settings for Password Reset Links
+app.get('/api/admin/smtp-settings', (req, res) => {
+  if (!requireAdminUser(req, res)) return;
+  res.json(db.getSmtpSettings());
+});
+
+app.put('/api/admin/smtp-settings', (req, res) => {
+  if (!requireAdminUser(req, res)) return;
+  const updated = db.updateSmtpSettings(req.body || {});
+  broadcastDbChanged();
+  res.json(updated);
+});
+
+app.post('/api/admin/smtp-settings/test', async (req, res) => {
+  const admin = requireAdminUser(req, res);
+  if (!admin) return;
+  const toEmail = String(req.body?.toEmail || '').trim().toLowerCase();
+  if (!toEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(toEmail)) {
+    res.status(400).json({ error: 'Please enter a valid recipient email address for the test email.' });
+    return;
+  }
+  const smtpConfig = db.getSmtpTransportConfig();
+  if (!smtpConfig.enabled) {
+    res.status(400).json({
+      error: 'Please save your SMTP Host and From Email Address before sending a test email.',
+    });
+    return;
+  }
+  const org = db.getOrgSettings();
+  try {
+    await sendTestSmtpEmail({
+      config: smtpConfig,
+      toEmail,
+      orgName: org.org_name || '',
+      triggeredBy: admin.username,
+    });
+    res.json({ ok: true, sentTo: toEmail });
+  } catch (err) {
+    res.status(400).json({
+      error: `SMTP delivery failed: ${(err as Error).message || 'Unable to send test email'}`,
+    });
+  }
 });
 
 // Admin-only Anonymous Donor Code Mappings
