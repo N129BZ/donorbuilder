@@ -556,13 +556,16 @@ export const CommunityDirectoryView: React.FC<{
     return sortDir === 'asc' ? cmp : -cmp;
   });
 
+  const directoryTitle =
+    (org?.community_directory_title || '').trim() || 'Community Directory';
+
   return (
     <div className="flex flex-col lg:h-full min-h-0 gap-4 sm:gap-5">
       <div className="flex flex-wrap items-center justify-between gap-4 shrink-0">
         <div>
           <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
             <Building2 className="w-5 h-5 text-emerald-600" />
-            Community Directory
+            {directoryTitle}
           </h1>
           <p className="text-sm text-slate-500">
             Chamber of Commerce members, local business &amp; civic partners, and periodical newsletter recipients
@@ -849,8 +852,8 @@ export const CommunityDirectoryView: React.FC<{
 
       <ConfirmModal
         open={Boolean(deleteTarget)}
-        title="Delete Community Contact"
-        message={`Are you sure you want to remove "${deleteTarget?.display_name}" from the Community Directory?`}
+        title="Delete Contact"
+        message={`Are you sure you want to remove "${deleteTarget?.display_name}" from ${directoryTitle}?`}
         confirmLabel="Delete Contact"
         danger
         onCancel={() => setDeleteTarget(null)}
@@ -865,7 +868,7 @@ export const CommunityDirectoryView: React.FC<{
       <ConfirmModal
         open={Boolean(promoteTarget)}
         title="Promote to Donor"
-        message={`Create a Donor profile in the Donors Directory using "${promoteTarget?.display_name}"? The contact will also remain in the Community Directory.`}
+        message={`Create a Donor profile in the Donors Directory using "${promoteTarget?.display_name}"? The contact will also remain in ${directoryTitle}.`}
         confirmLabel="Create Donor Profile"
         onCancel={() => setPromoteTarget(null)}
         onConfirm={async () => {

@@ -606,6 +606,7 @@ describe('DonorDatabase & Non-Profit Stewardship Logic', () => {
     expect(initial.thank_you_signature_size).toBe(32);
     expect(initial.thank_you_signature_color).toBe('#1e3a8a');
     expect(initial.table_header_theme).toBe('emerald');
+    expect(initial.community_directory_title).toBe('Community Directory');
 
     const updated = db.updateOrgSettings({
       thank_you_logo_enabled: false,
@@ -619,8 +620,10 @@ describe('DonorDatabase & Non-Profit Stewardship Logic', () => {
       thank_you_signature_size: 40,
       thank_you_signature_color: '#14532d',
       table_header_theme: 'navy',
+      community_directory_title: 'Chamber & Partner Directory',
     });
     expect(updated.table_header_theme).toBe('navy');
+    expect(updated.community_directory_title).toBe('Chamber & Partner Directory');
     expect(updated.thank_you_logo_enabled).toBe(false);
     expect(updated.thank_you_logo_position).toBe('top-right');
     expect(updated.thank_you_logo_height).toBe(84);
@@ -643,6 +646,11 @@ describe('DonorDatabase & Non-Profit Stewardship Logic', () => {
     expect(reloaded.thank_you_signature_text).toBe('Jane Doe');
     expect(reloaded.thank_you_signature_size).toBe(40);
     expect(reloaded.thank_you_signature_color).toBe('#14532d');
+    expect(reloaded.community_directory_title).toBe('Chamber & Partner Directory');
+
+    // Empty/whitespace custom title falls back to 'Community Directory'
+    const resetBlank = db.updateOrgSettings({ community_directory_title: '   ' });
+    expect(resetBlank.community_directory_title).toBe('Community Directory');
   });
 
   it('records unvalued In-Kind donations without a dollar amount and preserves in_kind_description', () => {

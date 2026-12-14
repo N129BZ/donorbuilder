@@ -15,6 +15,7 @@ import { Modal } from './ui';
 
 export const ImportOptionsGrid: React.FC<{
   allowSqliteRestore: boolean;
+  communityDirectoryTitle?: string;
   onImportDonorsCsv: () => Promise<void>;
   onImportDonationsCsv: () => Promise<void>;
   onImportGrantsCsv: () => Promise<void>;
@@ -24,6 +25,7 @@ export const ImportOptionsGrid: React.FC<{
   onNotify: (type: 'success' | 'error' | 'info', msg: string) => void;
 }> = ({
   allowSqliteRestore,
+  communityDirectoryTitle = 'Community Directory',
   onImportDonorsCsv,
   onImportDonationsCsv,
   onImportGrantsCsv,
@@ -295,7 +297,7 @@ export const ImportOptionsGrid: React.FC<{
               <div>
                 <div className="flex items-center gap-2 font-bold text-slate-900 text-sm">
                   <Building2 className="w-4 h-4 text-emerald-600" />
-                  Import Community Directory (CSV)
+                  Import {communityDirectoryTitle} (CSV)
                 </div>
                 <p className="text-xs text-slate-500 mt-1">
                   Import Chamber of Commerce lists, business/civic partners, and newsletter subscribers.
@@ -362,6 +364,7 @@ export const ImportOptionsGrid: React.FC<{
 export const ImportCenterModal: React.FC<{
   open: boolean;
   allowSqliteRestore: boolean;
+  communityDirectoryTitle?: string;
   onClose: () => void;
   onImportDonorsCsv: () => Promise<void>;
   onImportDonationsCsv: () => Promise<void>;
@@ -373,6 +376,7 @@ export const ImportCenterModal: React.FC<{
 }> = ({
   open,
   allowSqliteRestore,
+  communityDirectoryTitle,
   onClose,
   onImportDonorsCsv,
   onImportDonationsCsv,
@@ -391,6 +395,7 @@ export const ImportCenterModal: React.FC<{
     >
       <ImportOptionsGrid
         allowSqliteRestore={allowSqliteRestore}
+        communityDirectoryTitle={communityDirectoryTitle}
         onImportDonorsCsv={async () => {
           await onImportDonorsCsv();
         }}

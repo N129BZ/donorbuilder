@@ -27,6 +27,7 @@ import { inputCls, labelCls } from '../components/ui';
 export const CsvImportMapperView: React.FC<{
   initialTarget: CsvImportTarget;
   initialPreview: CsvPreviewResult | null;
+  communityDirectoryTitle?: string;
   onCancel: () => void;
   onImportComplete: (
     target: CsvImportTarget,
@@ -36,6 +37,7 @@ export const CsvImportMapperView: React.FC<{
 }> = ({
   initialTarget,
   initialPreview,
+  communityDirectoryTitle = 'Community Directory',
   onCancel,
   onImportComplete,
   onNotify,
@@ -205,7 +207,9 @@ export const CsvImportMapperView: React.FC<{
               onChange={(e) => handleTargetChange(e.target.value as CsvImportTarget)}
             >
               <option value="donors">Donors Directory (donors)</option>
-              <option value="community">Community Directory (community_contacts)</option>
+              <option value="community">
+                {communityDirectoryTitle} (community_contacts)
+              </option>
               <option value="donations">Donations Ledger (donations)</option>
               <option value="grants">Grantors &amp; Grants (grantors / grant_applications)</option>
             </select>

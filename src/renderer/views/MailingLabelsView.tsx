@@ -408,8 +408,13 @@ export const MailingLabelsView: React.FC<{
               <option value="donors">Active Donors</option>
               <option value="grantors">Grantor Organizations</option>
               <option value="both">Both Donors &amp; Grantors</option>
-              <option value="community">Community Directory</option>
-              <option value="all">All (Donors, Grantors &amp; Community)</option>
+              <option value="community">
+                {(org.community_directory_title || '').trim() || 'Community Directory'}
+              </option>
+              <option value="all">
+                All (Donors, Grantors &amp;{' '}
+                {(org.community_directory_title || '').trim() || 'Community'})
+              </option>
             </select>
           </div>
           <div>

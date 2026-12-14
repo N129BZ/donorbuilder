@@ -18,8 +18,9 @@ import {
   Users,
   UserPlus,
   ShieldCheck,
+  Save,
 } from 'lucide-react';
-import type { AdminStatus, AppUser, UserRole } from '../../shared/types';
+import type { AdminStatus, AppUser, OrgSettings, UserRole } from '../../shared/types';
 import type { AppInfo } from '../api';
 import { api } from '../api';
 import { ConfirmModal, inputCls, labelCls } from '../components/ui';
@@ -28,7 +29,9 @@ export const AdminConsoleView: React.FC<{
   currentUser: AppUser;
   adminStatus: AdminStatus;
   appInfo: AppInfo | null;
+  org: OrgSettings;
   highlightZeroOut?: boolean;
+  onUpdateOrg: (updated: Partial<OrgSettings>) => Promise<void>;
   onBackupDb: () => Promise<void>;
   onExportJsonArchive: () => Promise<void>;
   onImportDonorsCsv: () => Promise<void>;
@@ -45,7 +48,9 @@ export const AdminConsoleView: React.FC<{
   currentUser,
   adminStatus,
   appInfo,
+  org,
   highlightZeroOut,
+  onUpdateOrg,
   onBackupDb,
   onExportJsonArchive,
   onImportDonorsCsv,
@@ -59,6 +64,28 @@ export const AdminConsoleView: React.FC<{
   onRefreshAdminStatus,
   onNotify,
 }) => {
+    const activeCommunityTitle =
+      (org.community_directory_title || '').trim() || 'Community Directory';
+    const [communityTitleInput, setCommunityTitleInput] = useState<string>(activeCommunityTitle);
+    const [communityTitleBusy, setCommunityTitleBusy] = useState(false);
+
+    useEffect(() => {
+      setCommunityTitleInput(activeCommunityTitle);
+    }, [activeCommunityTitle]);
+
+    const handleSaveCommunityTitle = async (nextRaw: string) => {
+      const cleaned = nextRaw.trim() || 'Community Directory';
+      setCommunityTitleBusy(true);
+      try {
+        await onUpdateOrg({ community_directory_title: cleaned });
+        setCommunityTitleInput(cleaned);
+        onNotify('success', `Directory title updated to "${cleaned}"`);
+      } catch (err) {
+        onNotify('error', (err as Error).message);
+      } finally {
+        setCommunityTitleBusy(false);
+      }
+    };
     // Zero-Out Confirmation State
     const [zeroOutConfirmText, setZeroOutConfirmText] = useState('');
     const [zeroOutPassConfirm, setZeroOutPassConfirm] = useState('');
@@ -240,6 +267,61 @@ export const AdminConsoleView: React.FC<{
           </button>
         </div>
 
+        {/* Custom Community Directory Title (Admin Protected) */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleSaveCommunityTitle(communityTitleInput);
+          }}
+          className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-3"
+        >
+          <div>
+            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-emerald-600" />
+              Custom Community Directory Title
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Customize the title displayed in the left-hand menu, directory page header, and mailing/import lists (for example: <em>Chamber Directory</em>, <em>Outreach Contacts</em>, or <em>Partner Directory</em>).
+            </p>
+          </div>
+          <div className="flex flex-wrap items-end gap-2.5">
+            <div className="flex-1 min-w-[14rem]">
+              <label htmlFor="admin-community-dir-title" className={labelCls}>
+                Directory Display Title
+              </label>
+              <input
+                id="admin-community-dir-title"
+                type="text"
+                maxLength={60}
+                value={communityTitleInput}
+                onChange={(e) => setCommunityTitleInput(e.target.value)}
+                placeholder="Community Directory"
+                className={inputCls}
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={
+                communityTitleBusy ||
+                (communityTitleInput.trim() || 'Community Directory') === activeCommunityTitle
+              }
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-45 shadow-xs transition"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {communityTitleBusy ? 'Saving...' : 'Save Title'}
+            </button>
+            <button
+              type="button"
+              disabled={communityTitleBusy || activeCommunityTitle === 'Community Directory'}
+              onClick={() => handleSaveCommunityTitle('Community Directory')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 disabled:opacity-45 transition"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Reset to Default
+            </button>
+          </div>
+        </form>
+
         {/* Donor & Community Data CSV Import, Export & Independent Zero-Out (Admin Protected) */}
         <div
           data-testid="admin-section-csv-import-export"
@@ -317,7 +399,7 @@ export const AdminConsoleView: React.FC<{
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
-                  Community Directory Data
+                  {activeCommunityTitle} Data
                 </h3>
                 <p className="text-xs text-slate-500">
                   Current:{' '}
@@ -925,12 +1007,12 @@ export const AdminConsoleView: React.FC<{
           title={
             confirmPartialZeroOut === 'donors'
               ? 'Zero Out Donor Data'
-              : 'Zero Out Community Directory Data'
+              : `Zero Out ${activeCommunityTitle} Data`
           }
           message={
             confirmPartialZeroOut === 'donors'
-              ? `Permanently delete all ${appInfo?.counts.donors ?? 0} donor(s) and ${appInfo?.counts.donations ?? 0} associated donation(s)? Community Directory contacts, Grantors, Grants, Funds, and Organization Settings will NOT be affected.`
-              : `Permanently delete all ${appInfo?.counts.communityContacts ?? 0} Community Directory contact(s)? Donors, Donations, Grantors, Grants, Funds, and Organization Settings will NOT be affected.`
+              ? `Permanently delete all ${appInfo?.counts.donors ?? 0} donor(s) and ${appInfo?.counts.donations ?? 0} associated donation(s)? ${activeCommunityTitle} contacts, Grantors, Grants, Funds, and Organization Settings will NOT be affected.`
+              : `Permanently delete all ${appInfo?.counts.communityContacts ?? 0} ${activeCommunityTitle} contact(s)? Donors, Donations, Grantors, Grants, Funds, and Organization Settings will NOT be affected.`
           }
           confirmLabel={
             confirmPartialZeroOut === 'donors'

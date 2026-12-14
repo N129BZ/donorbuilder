@@ -121,6 +121,7 @@ const fallbackOrg: OrgSettings = {
   default_donation_fund_id: null,
   fiscal_year_start_month: 1,
   currency_symbol: '$',
+  community_directory_title: 'Community Directory',
   table_header_theme: 'emerald',
   org_initialized: false,
 };
@@ -319,6 +320,8 @@ export const App: React.FC = () => {
   const activeSidebarTheme: SidebarTheme = currentUser?.sidebar_theme || 'slate-dark';
   const activeTableHeaderTheme: TableHeaderTheme =
     currentUser?.table_header_theme || 'emerald';
+  const communityDirTitle =
+    (org.community_directory_title || '').trim() || 'Community Directory';
 
   const userScopedOrg = useMemo<OrgSettings>(
     () => ({
@@ -1037,6 +1040,7 @@ export const App: React.FC = () => {
             <CsvImportMapperView
               initialTarget={csvMapperTarget}
               initialPreview={csvMapperPreview}
+              communityDirectoryTitle={communityDirTitle}
               onCancel={() => {
                 setCsvMapperPreview(null);
                 setView('dashboard');
@@ -1155,7 +1159,7 @@ export const App: React.FC = () => {
         items: [
           {
             id: 'community',
-            title: 'Community Directory',
+            title: communityDirTitle,
             icon: <Building2 className="w-4 h-4" />,
             badge: communityContacts.length,
           },
@@ -1545,7 +1549,7 @@ export const App: React.FC = () => {
                     }}
                     className="w-full px-3.5 py-2 text-left hover:bg-slate-50 text-slate-700 font-medium"
                   >
-                    New Community Contact...
+                    New {communityDirTitle} Contact...
                   </button>
                 </div>
               )}
@@ -1742,7 +1746,14 @@ export const App: React.FC = () => {
               currentUser={currentUser}
               adminStatus={adminStatus}
               appInfo={appInfo}
+              org={userScopedOrg}
               highlightZeroOut={highlightAdminZeroOut}
+              onUpdateOrg={async (updated) => {
+                await withWaitCursor(async () => {
+                  const next = await api.updateOrgSettings(updated);
+                  setOrg(next);
+                });
+              }}
               onBackupDb={handleBackupDb}
               onExportJsonArchive={handleExportJsonArchive}
               onImportDonorsCsv={handleImportDonorsCsv}
@@ -1778,6 +1789,7 @@ export const App: React.FC = () => {
             <CsvImportMapperView
               initialTarget={csvMapperTarget}
               initialPreview={csvMapperPreview}
+              communityDirectoryTitle={communityDirTitle}
               onCancel={() => {
                 setCsvMapperPreview(null);
                 setView(
@@ -1797,6 +1809,7 @@ export const App: React.FC = () => {
       <ImportCenterModal
         open={importCenterOpen}
         allowSqliteRestore={adminStatus.isDatabaseEmpty}
+        communityDirectoryTitle={communityDirTitle}
         onClose={() => setImportCenterOpen(false)}
         onImportDonorsCsv={handleImportDonorsCsv}
         onImportDonationsCsv={handleImportDonationsCsv}

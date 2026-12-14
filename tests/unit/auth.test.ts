@@ -305,6 +305,25 @@ describe('Express Auth, RBAC & Master Admin HTTP API', () => {
       (await fetch(`${baseUrl}/api/export/json`, { headers: { Cookie: userCookie } })).status
     ).toBe(403);
 
+    // Non-admin cannot rename community_directory_title; admin can
+    const nonAdminRenameRes = await fetch(`${baseUrl}/api/org`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: userCookie },
+      body: JSON.stringify({ community_directory_title: 'Unauthorized Rename' }),
+    });
+    expect(nonAdminRenameRes.status).toBe(403);
+
+    const adminRenameRes = await fetch(`${baseUrl}/api/org`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ community_directory_title: 'Chamber Members' }),
+    });
+    expect(adminRenameRes.status).toBe(200);
+    expect(
+      ((await adminRenameRes.json()) as { community_directory_title?: string })
+        .community_directory_title
+    ).toBe('Chamber Members');
+
     // 5b. Both standard users and admins can save their own per-user theme & sidebar preferences independently
     const userPrefRes = await fetch(`${baseUrl}/api/auth/preferences`, {
       method: 'PUT',

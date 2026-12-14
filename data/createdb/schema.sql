@@ -298,6 +298,7 @@ INSERT OR IGNORE INTO org_settings (key, value) VALUES
   ('default_donation_fund_id', ''),
   ('fiscal_year_start_month', '1'),
   ('currency_symbol', '$'),
+  ('community_directory_title', 'Community Directory'),
   ('table_header_theme', 'emerald'),
   ('org_initialized', '0');
 

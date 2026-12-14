@@ -100,6 +100,7 @@ Your partnership directly sustains our mission and makes a lasting impact in our
   default_donation_fund_id: null,
   fiscal_year_start_month: 1,
   currency_symbol: '$',
+  community_directory_title: 'Community Directory',
   table_header_theme: 'emerald',
   org_initialized: false,
 };
@@ -569,6 +570,9 @@ export class DonorDatabase {
         map.fiscal_year_start_month ?? BLANK_ORG_SETTINGS.fiscal_year_start_month
       ),
       currency_symbol: map.currency_symbol ?? BLANK_ORG_SETTINGS.currency_symbol,
+      community_directory_title:
+        (map.community_directory_title || '').trim() ||
+        BLANK_ORG_SETTINGS.community_directory_title,
       table_header_theme: DonorDatabase.isValidTableHeaderTheme(map.table_header_theme)
         ? map.table_header_theme
         : BLANK_ORG_SETTINGS.table_header_theme,

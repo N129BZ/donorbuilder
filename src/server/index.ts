@@ -517,6 +517,13 @@ app.get('/api/org', (_req, res) => {
 });
 
 app.put('/api/org', (req, res) => {
+  if (
+    req.body?.community_directory_title !== undefined &&
+    (res.locals.user as AppUser | undefined)?.role !== 'admin'
+  ) {
+    res.status(403).json({ error: 'Administrator privileges required' });
+    return;
+  }
   const updated = db.updateOrgSettings(req.body || {});
   broadcastDbChanged();
   res.json(updated);
