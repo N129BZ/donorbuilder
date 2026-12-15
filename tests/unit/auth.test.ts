@@ -617,11 +617,21 @@ describe('Express Auth, RBAC & Master Admin HTTP API', () => {
       });
       expect(forbiddenSmtpGet.status).toBe(403);
 
-      // 3. Admin configures Google Workspace SMTP settings and sends a test email
+      // 3. Default SMTP provider starts as 'google-workspace', then Admin configures SMTP settings and sends a test email
+      const defaultSmtpRes = await fetch(`${baseUrl}/api/admin/smtp-settings`, {
+        headers: { Cookie: adminCookie },
+      });
+      expect(defaultSmtpRes.status).toBe(200);
+      expect(await defaultSmtpRes.json()).toMatchObject({
+        smtp_provider: 'google-workspace',
+        enabled: false,
+      });
+
       const saveSmtpRes = await fetch(`${baseUrl}/api/admin/smtp-settings`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
         body: JSON.stringify({
+          smtp_provider: 'google-workspace',
           smtp_host: 'smtp.gmail.com',
           smtp_port: 587,
           smtp_secure: false,
@@ -635,6 +645,7 @@ describe('Express Auth, RBAC & Master Admin HTTP API', () => {
       expect(saveSmtpRes.status).toBe(200);
       const savedSmtpBody = (await saveSmtpRes.json()) as Record<string, unknown>;
       expect(savedSmtpBody).toMatchObject({
+        smtp_provider: 'google-workspace',
         smtp_host: 'smtp.gmail.com',
         smtp_port: 587,
         has_password: true,

@@ -49,6 +49,7 @@ import type {
   ImportSummary,
   OrgSettings,
   SidebarTheme,
+  SmtpProviderId,
   TableHeaderTheme,
   ThankYouMethod,
   UserThemePreferences,
@@ -64,6 +65,7 @@ import { ResetPasswordView } from './views/ResetPasswordView';
 import { ForcePasswordChangeView } from './views/ForcePasswordChangeView';
 import { AdminConsoleView } from './views/AdminConsoleView';
 import { AnonymousDonorCodesView } from './views/AnonymousDonorCodesView';
+import { SmtpConfigView } from './views/SmtpConfigView';
 import { DashboardView } from './views/DashboardView';
 import { DonorFormModal, DonorsView } from './views/DonorsView';
 import { DonationFormModal, DonationsView } from './views/DonationsView';
@@ -177,6 +179,9 @@ export const App: React.FC = () => {
   const [highlightAdminZeroOut, setHighlightAdminZeroOut] = useState(false);
   const [adminSettingsAuthorized, setAdminSettingsAuthorized] = useState(false);
   const [adminAnonAuthorized, setAdminAnonAuthorized] = useState(false);
+  const [adminSmtpAuthorized, setAdminSmtpAuthorized] = useState(false);
+  const [selectedSmtpProvider, setSelectedSmtpProvider] =
+    useState<SmtpProviderId>('google-workspace');
   const [aboutOpen, setAboutOpen] = useState(false);
 
   useEffect(() => {
@@ -186,7 +191,10 @@ export const App: React.FC = () => {
     if (view !== 'anonymous-codes' && adminAnonAuthorized) {
       setAdminAnonAuthorized(false);
     }
-  }, [view, adminSettingsAuthorized, adminAnonAuthorized]);
+    if (view !== 'smtp-config' && adminSmtpAuthorized) {
+      setAdminSmtpAuthorized(false);
+    }
+  }, [view, adminSettingsAuthorized, adminAnonAuthorized, adminSmtpAuthorized]);
 
   // Interactive CSV Field Mapper State
   const [csvMapperTarget, setCsvMapperTarget] = useState<CsvImportTarget>('donors');
@@ -737,7 +745,8 @@ export const App: React.FC = () => {
         if (
           (cmd.view === 'admin' ||
             cmd.view === 'settings' ||
-            cmd.view === 'anonymous-codes') &&
+            cmd.view === 'anonymous-codes' ||
+            cmd.view === 'smtp-config') &&
           currentUser?.role !== 'admin'
         ) {
           notify('error', 'Administrator privileges are required to access Admin Console.');
@@ -1443,6 +1452,7 @@ export const App: React.FC = () => {
                   setInitialLoaded(false);
                   setAdminSettingsAuthorized(false);
                   setAdminAnonAuthorized(false);
+                  setAdminSmtpAuthorized(false);
                   setView('dashboard');
                 }}
                 className="app-sidebar-control inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium transition"
@@ -1878,9 +1888,30 @@ export const App: React.FC = () => {
             )}
 
           {currentUser.role === 'admin' &&
+            view === 'smtp-config' &&
+            adminSmtpAuthorized && (
+              <SmtpConfigView
+                currentUser={currentUser}
+                org={userScopedOrg}
+                initialProvider={selectedSmtpProvider}
+                onProviderChange={setSelectedSmtpProvider}
+                onBackToAdmin={() => {
+                  setAdminSmtpAuthorized(false);
+                  setView('admin');
+                }}
+                onRefreshAdminStatus={async () => {
+                  const st = await api.getAdminStatus();
+                  setAdminStatus(st);
+                }}
+                onNotify={notify}
+              />
+            )}
+
+          {currentUser.role === 'admin' &&
             (view === 'admin' ||
               (view === 'settings' && !adminSettingsAuthorized) ||
-              (view === 'anonymous-codes' && !adminAnonAuthorized)) && (
+              (view === 'anonymous-codes' && !adminAnonAuthorized) ||
+              (view === 'smtp-config' && !adminSmtpAuthorized)) && (
             <AdminConsoleView
               currentUser={currentUser}
               adminStatus={adminStatus}
@@ -1912,6 +1943,11 @@ export const App: React.FC = () => {
               onOpenAnonymousDonorCodes={() => {
                 setAdminAnonAuthorized(true);
                 setView('anonymous-codes');
+              }}
+              onOpenSmtpConfig={(provider) => {
+                setSelectedSmtpProvider(provider);
+                setAdminSmtpAuthorized(true);
+                setView('smtp-config');
               }}
               onAfterZeroOut={async () => {
                 setView('dashboard');

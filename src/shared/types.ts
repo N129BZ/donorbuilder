@@ -636,7 +636,24 @@ export interface AdminStatus {
   passwordResetEnabled?: boolean;
 }
 
+export type SmtpProviderId =
+  | 'google-workspace'
+  | 'google-relay'
+  | 'microsoft-365'
+  | 'outlook'
+  | 'sendgrid'
+  | 'mailgun'
+  | 'amazon-ses'
+  | 'postmark'
+  | 'brevo'
+  | 'zoho'
+  | 'yahoo'
+  | 'icloud'
+  | 'fastmail'
+  | 'custom';
+
 export interface SmtpSettings {
+  smtp_provider: SmtpProviderId;
   smtp_host: string;
   smtp_port: number;
   smtp_secure: boolean;
@@ -649,6 +666,7 @@ export interface SmtpSettings {
 }
 
 export interface SmtpSettingsInput {
+  smtp_provider?: SmtpProviderId;
   smtp_host: string;
   smtp_port: number;
   smtp_secure: boolean;
@@ -706,6 +724,7 @@ export type AppView =
   | 'settings'
   | 'admin'
   | 'anonymous-codes'
+  | 'smtp-config'
   | 'csv-mapper';
 
 export type MenuCommand =

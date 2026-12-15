@@ -21,16 +21,19 @@ import {
   Save,
   Lock,
   Mail,
-  Send,
-  Globe,
 } from 'lucide-react';
 import type {
   AdminStatus,
   AppUser,
   OrgSettings,
+  SmtpProviderId,
   SmtpSettings,
   UserRole,
 } from '../../shared/types';
+import {
+  getSmtpProviderPreset,
+  SMTP_PROVIDERS,
+} from '../../shared/smtpProviders';
 import type { AppInfo } from '../api';
 import { api } from '../api';
 import { ConfirmModal, inputCls, labelCls } from '../components/ui';
@@ -51,6 +54,7 @@ export const AdminConsoleView: React.FC<{
   onOpenCsvMapper?: () => void;
   onOpenOrganizationSettings: () => void;
   onOpenAnonymousDonorCodes: () => void;
+  onOpenSmtpConfig: (provider: SmtpProviderId) => void;
   onAfterZeroOut: () => Promise<void>;
   onAfterRestoreOrSeed: () => Promise<void>;
   onRefreshAdminStatus: () => Promise<void>;
@@ -71,6 +75,7 @@ export const AdminConsoleView: React.FC<{
   onOpenCsvMapper,
   onOpenOrganizationSettings,
   onOpenAnonymousDonorCodes,
+  onOpenSmtpConfig,
   onAfterZeroOut,
   onAfterRestoreOrSeed,
   onRefreshAdminStatus,
@@ -126,43 +131,11 @@ export const AdminConsoleView: React.FC<{
     const [deleteUserTarget, setDeleteUserTarget] = useState<AppUser | null>(null);
     const [deleteUserBusy, setDeleteUserBusy] = useState(false);
 
-    // Outbound Email / SMTP Settings State
+    // Outbound Email / SMTP Provider Summary State
     const [smtpLoaded, setSmtpLoaded] = useState(false);
-    const [smtpEnabled, setSmtpEnabled] = useState(false);
-    const [smtpHost, setSmtpHost] = useState('');
-    const [smtpPort, setSmtpPort] = useState('587');
-    const [smtpSecure, setSmtpSecure] = useState(false);
-    const [smtpUser, setSmtpUser] = useState('');
-    const [smtpPass, setSmtpPass] = useState('');
-    const [smtpHasStoredPass, setSmtpHasStoredPass] = useState(false);
-    const [smtpClearPass, setSmtpClearPass] = useState(false);
-    const [showSmtpPass, setShowSmtpPass] = useState(false);
-    const [smtpFromEmail, setSmtpFromEmail] = useState('');
-    const [smtpFromName, setSmtpFromName] = useState('');
-    const [smtpAppBaseUrl, setSmtpAppBaseUrl] = useState('');
-    const [smtpBusy, setSmtpBusy] = useState(false);
-    const [testEmailTo, setTestEmailTo] = useState('');
-    const [testEmailBusy, setTestEmailBusy] = useState(false);
-    const [smtpFeedback, setSmtpFeedback] = useState<{
-      type: 'success' | 'error';
-      message: string;
-    } | null>(null);
-
-    const applySmtpToForm = (cfg: SmtpSettings) => {
-      setSmtpEnabled(cfg.enabled);
-      setSmtpHost(cfg.smtp_host);
-      setSmtpPort(String(cfg.smtp_port || 587));
-      setSmtpSecure(Boolean(cfg.smtp_secure));
-      setSmtpUser(cfg.smtp_user);
-      setSmtpHasStoredPass(Boolean(cfg.has_password));
-      setSmtpPass('');
-      setSmtpClearPass(false);
-      setSmtpFromEmail(cfg.smtp_from_email);
-      setSmtpFromName(cfg.smtp_from_name);
-      setSmtpAppBaseUrl(cfg.app_base_url);
-      setTestEmailTo((prev) => prev || currentUser.email || cfg.smtp_from_email || '');
-      setSmtpLoaded(true);
-    };
+    const [smtpSettings, setSmtpSettings] = useState<SmtpSettings | null>(null);
+    const [selectedSmtpProvider, setSelectedSmtpProvider] =
+      useState<SmtpProviderId>('google-workspace');
 
     const refreshUsers = async () => {
       try {
@@ -176,7 +149,9 @@ export const AdminConsoleView: React.FC<{
     const refreshSmtpSettings = async () => {
       try {
         const cfg = await api.getSmtpSettings();
-        applySmtpToForm(cfg);
+        setSmtpSettings(cfg);
+        setSelectedSmtpProvider(cfg.smtp_provider || 'google-workspace');
+        setSmtpLoaded(true);
       } catch (err) {
         onNotify('error', (err as Error).message);
       }
@@ -1033,12 +1008,12 @@ export const AdminConsoleView: React.FC<{
           </div>
         </div>
 
-        {/* OUTBOUND EMAIL & PASSWORD RESET (SMTP) SETTINGS */}
+        {/* OUTBOUND EMAIL & PASSWORD RESET (SMTP) PROVIDER LAUNCHER */}
         <div
           data-testid="admin-section-smtp-settings"
-          className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5 shadow-xs"
+          className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 shadow-xs"
         >
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-lg bg-emerald-50 text-emerald-700 shrink-0 mt-0.5">
                 <Mail className="w-5 h-5" />
@@ -1051,363 +1026,63 @@ export const AdminConsoleView: React.FC<{
                   {smtpLoaded && (
                     <span
                       className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                        smtpEnabled
+                        smtpSettings?.enabled
                           ? 'bg-emerald-100 text-emerald-800'
                           : 'bg-amber-100 text-amber-800'
                       }`}
                     >
-                      {smtpEnabled ? 'Enabled' : 'Not Configured'}
+                      {smtpSettings?.enabled
+                        ? `Enabled • ${getSmtpProviderPreset(smtpSettings.smtp_provider).shortName}`
+                        : 'Not Configured'}
                     </span>
                   )}
                 </div>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Configure Google Workspace (or any SMTP server) so users with a recovery email address can request a 30-minute single-use password reset link from the Sign In screen.
+                  Select an email provider to configure outbound SMTP delivery so users with a recovery email address can request a 30-minute single-use password reset link from the Sign In screen.
                 </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setSmtpHost('smtp.gmail.com');
-                  setSmtpPort('587');
-                  setSmtpSecure(false);
-                }}
-                className="px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-semibold hover:bg-emerald-100"
-              >
-                Google Workspace App Password Preset
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSmtpHost('smtp-relay.gmail.com');
-                  setSmtpPort('587');
-                  setSmtpSecure(false);
-                }}
-                className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50"
-              >
-                Google SMTP Relay Preset
-              </button>
-            </div>
-          </div>
-
-          <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 text-xs text-slate-600 space-y-1">
-            <div className="font-semibold text-slate-800">
-              Google Workspace for Nonprofits Quick Setup:
-            </div>
-            <div>
-              1. Sign in to your Google Workspace sender mailbox (e.g.{' '}
-              <code className="font-mono font-semibold text-slate-800">admin@yourdomain.org</code>{' '}
-              or{' '}
-              <code className="font-mono font-semibold text-slate-800">noreply@yourdomain.org</code>
-              ), ensure <strong>2-Step Verification</strong> is turned on, and open{' '}
-              <a
-                href="https://myaccount.google.com/apppasswords"
-                target="_blank"
-                rel="noreferrer"
-                className="font-semibold text-emerald-700 underline hover:text-emerald-800"
-              >
-                myaccount.google.com/apppasswords
-              </a>{' '}
-              to generate a 16-character <strong>App Password</strong> (regular Google login
-              passwords are blocked by Gmail SMTP).
-            </div>
-            <div>
-              2. Click <strong>Google Workspace App Password Preset</strong> above, enter that email as both <strong>SMTP Username</strong> and <strong>From Email Address</strong>, paste the 16-character App Password, save, and click <strong>Send Test Email</strong>.
-            </div>
-          </div>
-
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              setSmtpBusy(true);
-              try {
-                const updated = await api.updateSmtpSettings({
-                  smtp_host: smtpHost,
-                  smtp_port: Number(smtpPort) || 587,
-                  smtp_secure: smtpSecure,
-                  smtp_user: smtpUser,
-                  smtp_pass: smtpPass.trim() ? smtpPass : undefined,
-                  clear_password: smtpClearPass,
-                  smtp_from_email: smtpFromEmail,
-                  smtp_from_name: smtpFromName,
-                  app_base_url: smtpAppBaseUrl,
-                });
-                applySmtpToForm(updated);
-                await onRefreshAdminStatus();
-                onNotify(
-                  'success',
-                  updated.enabled
-                    ? 'Outbound email & password reset settings saved'
-                    : 'SMTP settings saved (enter SMTP Host and From Email to enable password resets)'
-                );
-              } catch (err) {
-                onNotify('error', (err as Error).message);
-              } finally {
-                setSmtpBusy(false);
-              }
-            }}
-            autoComplete="off"
-            className="space-y-4"
-          >
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className={labelCls}>SMTP Host</label>
-                <input
-                  type="text"
-                  className={inputCls}
-                  placeholder="smtp.gmail.com"
-                  value={smtpHost}
-                  onChange={(e) => setSmtpHost(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className={labelCls}>SMTP Port</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={65535}
-                  className={inputCls}
-                  placeholder="587"
-                  value={smtpPort}
-                  onChange={(e) => setSmtpPort(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className={labelCls}>TLS / Encryption Mode</label>
-                <select
-                  className={inputCls}
-                  value={smtpSecure ? 'ssl' : 'starttls'}
-                  onChange={(e) => {
-                    const useImplicitTls = e.target.value === 'ssl';
-                    setSmtpSecure(useImplicitTls);
-                    if (useImplicitTls && smtpPort === '587') {
-                      setSmtpPort('465');
-                    } else if (!useImplicitTls && smtpPort === '465') {
-                      setSmtpPort('587');
-                    }
-                  }}
-                >
-                  <option value="starttls">STARTTLS — Port 587 (Recommended)</option>
-                  <option value="ssl">Implicit SSL/TLS — Port 465</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className={labelCls}>SMTP Username (Optional for IP Relay)</label>
-                <input
-                  type="text"
-                  autoComplete="off"
-                  spellCheck={false}
-                  className={inputCls}
-                  placeholder="noreply@yourdomain.org"
-                  value={smtpUser}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setSmtpUser(val);
-                    if (!smtpFromEmail && val.includes('@')) {
-                      setSmtpFromEmail(val.trim());
-                    }
-                  }}
-                />
-              </div>
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-semibold text-slate-600">
-                    SMTP Password / 16-Char App Password
-                  </label>
-                  {smtpHasStoredPass && !smtpClearPass && (
-                    <span className="text-[11px] font-semibold text-emerald-700">
-                      Password saved
-                    </span>
-                  )}
-                </div>
-                <div className="relative">
-                  <input
-                    type={showSmtpPass ? 'text' : 'password'}
-                    autoComplete="new-password"
-                    spellCheck={false}
-                    className={`${inputCls} pr-9`}
-                    placeholder={
-                      smtpHasStoredPass && !smtpClearPass
-                        ? 'Leave blank to keep saved password'
-                        : '16-character Google App Password'
-                    }
-                    value={smtpPass}
-                    onChange={(e) => {
-                      setSmtpPass(e.target.value);
-                      if (e.target.value) setSmtpClearPass(false);
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowSmtpPass(!showSmtpPass)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
-                    title={showSmtpPass ? 'Hide password' : 'Show password'}
-                  >
-                    {showSmtpPass ? (
-                      <EyeOff className="w-3.5 h-3.5" />
-                    ) : (
-                      <Eye className="w-3.5 h-3.5" />
-                    )}
-                  </button>
-                </div>
-                {smtpHasStoredPass && (
-                  <label className="inline-flex items-center gap-1.5 mt-1.5 text-[11px] text-slate-600 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={smtpClearPass}
-                      onChange={(e) => {
-                        setSmtpClearPass(e.target.checked);
-                        if (e.target.checked) setSmtpPass('');
-                      }}
-                    />
-                    Clear saved SMTP password on save
-                  </label>
+                {smtpSettings?.enabled && (
+                  <p className="text-xs text-slate-600 mt-1.5">
+                    Active sender:{' '}
+                    <span className="font-semibold text-slate-800">
+                      {smtpSettings.smtp_from_email}
+                    </span>{' '}
+                    via{' '}
+                    <code className="font-mono text-[11px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-700">
+                      {smtpSettings.smtp_host}:{smtpSettings.smtp_port}
+                    </code>
+                  </p>
                 )}
               </div>
             </div>
+          </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className={labelCls}>From Email Address</label>
-                <input
-                  type="email"
-                  className={inputCls}
-                  placeholder="noreply@yourdomain.org"
-                  value={smtpFromEmail}
-                  onChange={(e) => setSmtpFromEmail(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className={labelCls}>From Display Name</label>
-                <input
-                  type="text"
-                  className={inputCls}
-                  placeholder={org.org_name ? `${org.org_name} — DonorBuilder` : 'DonorBuilder'}
-                  value={smtpFromName}
-                  onChange={(e) => setSmtpFromName(e.target.value)}
-                />
-              </div>
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-semibold text-slate-600">
-                    Public Application URL
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (typeof window !== 'undefined') {
-                        setSmtpAppBaseUrl(window.location.origin);
-                      }
-                    }}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-800"
-                  >
-                    <Globe className="w-3 h-3" />
-                    Use Current URL
-                  </button>
-                </div>
-                <input
-                  type="url"
-                  className={inputCls}
-                  placeholder={
-                    typeof window !== 'undefined'
-                      ? window.location.origin
-                      : 'https://donors.yourdomain.org'
-                  }
-                  value={smtpAppBaseUrl}
-                  onChange={(e) => setSmtpAppBaseUrl(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-slate-100">
-              <button
-                type="submit"
-                disabled={smtpBusy}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-60 shadow-xs"
+          <div className="flex flex-wrap sm:flex-nowrap items-end gap-3 pt-2 border-t border-slate-100">
+            <div className="flex-1 min-w-[16rem]">
+              <label htmlFor="admin-smtp-provider-select" className={labelCls}>
+                SMTP Email Provider
+              </label>
+              <select
+                id="admin-smtp-provider-select"
+                className={inputCls}
+                value={selectedSmtpProvider}
+                onChange={(e) => setSelectedSmtpProvider(e.target.value as SmtpProviderId)}
               >
-                <Save className="w-3.5 h-3.5" />
-                {smtpBusy ? 'Saving...' : 'Save Email Settings'}
-              </button>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="email"
-                  placeholder="Recipient for test email..."
-                  className="px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg w-56 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  value={testEmailTo}
-                  onChange={(e) => setTestEmailTo(e.target.value)}
-                />
-                <button
-                  type="button"
-                  disabled={testEmailBusy || smtpBusy}
-                  onClick={async () => {
-                    if (!testEmailTo.trim()) {
-                      setSmtpFeedback({
-                        type: 'error',
-                        message: 'Enter a recipient email address to send a test email.',
-                      });
-                      onNotify('error', 'Enter a recipient email address to send a test email.');
-                      return;
-                    }
-                    setTestEmailBusy(true);
-                    setSmtpFeedback(null);
-                    try {
-                      // Save current SMTP inputs first so testing works in a single click
-                      const saved = await api.updateSmtpSettings({
-                        smtp_host: smtpHost,
-                        smtp_port: Number(smtpPort) || 587,
-                        smtp_secure: smtpSecure,
-                        smtp_user: smtpUser,
-                        smtp_pass: smtpPass.trim() ? smtpPass : undefined,
-                        clear_password: smtpClearPass,
-                        smtp_from_email: smtpFromEmail,
-                        smtp_from_name: smtpFromName,
-                        app_base_url: smtpAppBaseUrl,
-                      });
-                      applySmtpToForm(saved);
-                      await onRefreshAdminStatus();
-                      const res = await api.sendTestSmtpEmail(testEmailTo.trim());
-                      const okMsg = `Test email delivered successfully to ${res.sentTo}!`;
-                      setSmtpFeedback({ type: 'success', message: okMsg });
-                      onNotify('success', okMsg);
-                    } catch (err) {
-                      const errMsg = (err as Error).message;
-                      setSmtpFeedback({ type: 'error', message: errMsg });
-                      onNotify('error', errMsg);
-                    } finally {
-                      setTestEmailBusy(false);
-                    }
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-60 shadow-xs"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  {testEmailBusy ? 'Sending Test...' : 'Save & Send Test Email'}
-                </button>
-              </div>
+                {SMTP_PROVIDERS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
             </div>
-
-            {smtpFeedback && (
-              <div
-                className={`rounded-xl border px-4 py-3 text-xs flex items-start gap-2.5 leading-relaxed ${
-                  smtpFeedback.type === 'success'
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
-                    : 'bg-rose-50 border-rose-200 text-rose-900'
-                }`}
-              >
-                {smtpFeedback.type === 'success' ? (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-                ) : (
-                  <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                )}
-                <div className="break-words">{smtpFeedback.message}</div>
-              </div>
-            )}
-          </form>
+            <button
+              type="button"
+              onClick={() => onOpenSmtpConfig(selectedSmtpProvider)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 shadow-xs shrink-0"
+            >
+              <Mail className="w-4 h-4" />
+              Configure SMTP Provider
+            </button>
+          </div>
         </div>
 
         {/* DATABASE BACKUP & JSON ARCHIVE EXPORT PANEL */}

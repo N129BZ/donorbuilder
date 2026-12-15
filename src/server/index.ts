@@ -449,13 +449,18 @@ app.post('/api/admin/smtp-settings/test', async (req, res) => {
     res.json({ ok: true, sentTo: toEmail });
   } catch (err) {
     const rawMsg = (err as Error).message || 'Unable to send test email';
+    const isGoogleHost = /gmail\.com$/i.test(smtpConfig.smtp_host);
     let friendlyHint = '';
-    if (/534[\s-]5\.7\.9|Application-specific password required|InvalidSecondFactor/i.test(rawMsg)) {
+    if (
+      isGoogleHost &&
+      /534[\s-]5\.7\.9|Application-specific password required|InvalidSecondFactor/i.test(rawMsg)
+    ) {
       friendlyHint =
         ' — Google rejected a regular account password. Sign in to that Google account, visit https://myaccount.google.com/apppasswords, generate a 16-character App Password, and paste that 16-character code into the SMTP Password field.';
     } else if (/535[\s-]5\.7\.8|Username and Password not accepted|BadCredentials/i.test(rawMsg)) {
-      friendlyHint =
-        ' — Google rejected the username or password. Make sure 2-Step Verification is enabled on that exact mailbox and paste a 16-character Google App Password (not your regular login password).';
+      friendlyHint = isGoogleHost
+        ? ' — Google rejected the username or password. Make sure 2-Step Verification is enabled on that exact mailbox and paste a 16-character Google App Password (not your regular login password).'
+        : ' — The SMTP server rejected the username or password. Verify your SMTP login and App Password / API key for this provider.';
     }
     res.status(400).json({
       error: `SMTP delivery failed: ${rawMsg}${friendlyHint}`,

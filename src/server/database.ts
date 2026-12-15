@@ -56,6 +56,10 @@ import {
   parseSmartDonorCsvRow,
 } from '../shared/formatters';
 import { applyColumnMappingToRow } from '../shared/csvMapping';
+import {
+  inferSmtpProviderFromHost,
+  isValidSmtpProviderId,
+} from '../shared/smtpProviders';
 
 const BLANK_ORG_SETTINGS: OrgSettings = {
   org_name: '',
@@ -2974,6 +2978,8 @@ export class DonorDatabase {
 
   public getSmtpSettings(): SmtpSettings {
     const smtp_host = (this.getAdminSecurityValue('smtp_host') || '').trim();
+    const storedProvider = (this.getAdminSecurityValue('smtp_provider') || '').trim();
+    const smtp_provider = inferSmtpProviderFromHost(smtp_host, storedProvider || undefined);
     const rawPort = Number(this.getAdminSecurityValue('smtp_port') || '587');
     const smtp_port = Number.isInteger(rawPort) && rawPort >= 1 && rawPort <= 65535 ? rawPort : 587;
     const smtp_secure = this.getAdminSecurityValue('smtp_secure') === '1';
@@ -2983,6 +2989,7 @@ export class DonorDatabase {
     const smtp_from_name = (this.getAdminSecurityValue('smtp_from_name') || '').trim();
     const app_base_url = (this.getAdminSecurityValue('app_base_url') || '').trim().replace(/\/+$/, '');
     return {
+      smtp_provider,
       smtp_host,
       smtp_port,
       smtp_secure,
@@ -3004,6 +3011,12 @@ export class DonorDatabase {
 
   public updateSmtpSettings(input: SmtpSettingsInput): SmtpSettings {
     const smtp_host = (input.smtp_host || '').trim();
+    const smtp_provider = isValidSmtpProviderId(input.smtp_provider)
+      ? input.smtp_provider
+      : inferSmtpProviderFromHost(
+          smtp_host,
+          (this.getAdminSecurityValue('smtp_provider') || '').trim() || undefined
+        );
     const smtp_port =
       input.smtp_port !== undefined && String(input.smtp_port).trim() !== ''
         ? Number(input.smtp_port)
@@ -3035,6 +3048,7 @@ export class DonorDatabase {
           : trimmedPass;
     }
 
+    this.upsertAdminSecurityValue('smtp_provider', smtp_provider);
     this.upsertAdminSecurityValue('smtp_host', smtp_host);
     this.upsertAdminSecurityValue('smtp_port', String(smtp_port));
     this.upsertAdminSecurityValue('smtp_secure', smtp_secure ? '1' : '0');
