@@ -81,6 +81,9 @@ export const AdminConsoleView: React.FC<{
   onRefreshAdminStatus,
   onNotify,
 }) => {
+  
+    const isMasterAdmin = currentUser.username === 'admin';
+  
     const activeCommunityTitle =
       (org.community_directory_title || '').trim() || 'Community Directory';
     const [communityTitleInput, setCommunityTitleInput] = useState<string>(activeCommunityTitle);
@@ -204,8 +207,6 @@ export const AdminConsoleView: React.FC<{
         setPartialZeroOutBusy(false);
       }
     };
-
-    const isMasterAdmin = currentUser.username === 'admin';
 
     const handleExecuteZeroOut = async (e: React.FormEvent) => {
       e.preventDefault();
