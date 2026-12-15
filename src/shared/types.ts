@@ -169,7 +169,7 @@ export interface Fund {
   description: string;
   goal_amount: number;
   is_restricted: boolean;
-  is_in_kind?: boolean;
+  can_receive_grants?: boolean;
   is_active: boolean;
   created_at: string;
   total_raised?: number;

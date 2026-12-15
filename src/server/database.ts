@@ -198,7 +198,7 @@ export class DonorDatabase {
         description TEXT NOT NULL DEFAULT '',
         goal_amount REAL NOT NULL DEFAULT 0,
         is_restricted INTEGER NOT NULL DEFAULT 0,
-        is_in_kind INTEGER NOT NULL DEFAULT 0,
+        can_receive_grants INTEGER NOT NULL DEFAULT 1,
         is_active INTEGER NOT NULL DEFAULT 1,
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
@@ -483,12 +483,21 @@ export class DonorDatabase {
       }
     }
 
-    // Auto-migrate existing funds table if created before is_in_kind was added
+    // Auto-migrate existing funds table if created before can_receive_grants was added
     const fundCols = this.db
       .prepare('PRAGMA table_info(funds)')
       .all() as Array<{ name: string }>;
-    if (!fundCols.some((c) => c.name === 'is_in_kind')) {
-      this.db.exec('ALTER TABLE funds ADD COLUMN is_in_kind INTEGER NOT NULL DEFAULT 0;');
+    const hasLegacyInKindCol = fundCols.some((c) => c.name === 'is_in_kind');
+    if (!fundCols.some((c) => c.name === 'can_receive_grants')) {
+      this.db.exec('ALTER TABLE funds ADD COLUMN can_receive_grants INTEGER NOT NULL DEFAULT 1;');
+      if (hasLegacyInKindCol) {
+        this.db.exec(
+          'UPDATE funds SET can_receive_grants = CASE WHEN is_in_kind = 1 THEN 0 ELSE 1 END;'
+        );
+      }
+    }
+    if (hasLegacyInKindCol) {
+      this.db.exec('ALTER TABLE funds DROP COLUMN is_in_kind;');
     }
 
     // Auto-migrate existing donations table if created before personal_delivery was added
@@ -799,7 +808,10 @@ export class DonorDatabase {
       description: String(r.description || ''),
       goal_amount: Number(r.goal_amount || 0),
       is_restricted: Boolean(r.is_restricted),
-      is_in_kind: Boolean(r.is_in_kind),
+      can_receive_grants:
+        r.can_receive_grants !== undefined && r.can_receive_grants !== null
+          ? Boolean(r.can_receive_grants)
+          : true,
       is_active: Boolean(r.is_active),
       created_at: String(r.created_at),
       total_raised: Number(r.total_raised || 0),
@@ -811,7 +823,7 @@ export class DonorDatabase {
   public createFund(input: FundInput): Fund {
     const res = this.db
       .prepare(
-        `INSERT INTO funds (name, code, description, goal_amount, is_restricted, is_in_kind, is_active)
+        `INSERT INTO funds (name, code, description, goal_amount, is_restricted, can_receive_grants, is_active)
          VALUES (?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
@@ -820,7 +832,7 @@ export class DonorDatabase {
         (input.description || '').trim(),
         Number(input.goal_amount || 0),
         input.is_restricted ? 1 : 0,
-        input.is_in_kind ? 1 : 0,
+        input.can_receive_grants !== false ? 1 : 0,
         input.is_active !== false ? 1 : 0
       );
     const id = Number(res.lastInsertRowid);
@@ -834,7 +846,7 @@ export class DonorDatabase {
     this.db
       .prepare(
         `UPDATE funds
-         SET name = ?, code = ?, description = ?, goal_amount = ?, is_restricted = ?, is_in_kind = ?, is_active = ?
+         SET name = ?, code = ?, description = ?, goal_amount = ?, is_restricted = ?, can_receive_grants = ?, is_active = ?
          WHERE id = ?`
       )
       .run(
@@ -843,7 +855,7 @@ export class DonorDatabase {
         (merged.description || '').trim(),
         Number(merged.goal_amount || 0),
         merged.is_restricted ? 1 : 0,
-        merged.is_in_kind ? 1 : 0,
+        merged.can_receive_grants !== false ? 1 : 0,
         merged.is_active ? 1 : 0,
         id
       );
@@ -3640,7 +3652,7 @@ export class DonorDatabase {
               description: f.description || '',
               goal_amount: Number(f.goal_amount || 0),
               is_restricted: Boolean(f.is_restricted),
-              is_in_kind: Boolean(f.is_in_kind),
+              can_receive_grants: f.can_receive_grants !== false,
               is_active: f.is_active !== false,
             });
             fundIdMap.set(Number(f.id), created.id);

@@ -76,7 +76,7 @@ CREATE TABLE IF NOT EXISTS funds (
   description TEXT NOT NULL DEFAULT '',
   goal_amount REAL NOT NULL DEFAULT 0 CHECK (goal_amount >= 0),
   is_restricted INTEGER NOT NULL DEFAULT 0 CHECK (is_restricted IN (0, 1)),
-  is_in_kind INTEGER NOT NULL DEFAULT 0 CHECK (is_in_kind IN (0, 1)),
+  can_receive_grants INTEGER NOT NULL DEFAULT 1 CHECK (can_receive_grants IN (0, 1)),
   is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );

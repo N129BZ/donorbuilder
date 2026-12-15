@@ -10,7 +10,7 @@ const emptyFund: FundInput = {
   description: '',
   goal_amount: 0,
   is_restricted: false,
-  is_in_kind: false,
+  can_receive_grants: true,
   is_active: true,
 };
 
@@ -61,7 +61,7 @@ export const FundsView: React.FC<{
       description: f.description,
       goal_amount: f.goal_amount,
       is_restricted: f.is_restricted,
-      is_in_kind: Boolean(f.is_in_kind),
+      can_receive_grants: f.can_receive_grants !== false,
       is_active: f.is_active,
     });
     setModalOpen(true);
@@ -98,9 +98,9 @@ export const FundsView: React.FC<{
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {funds.map((f) => {
-          const isInKindFund = Boolean(f.is_in_kind);
+          const canReceiveGrants = f.can_receive_grants !== false;
           const raised = Number(f.total_raised || 0);
-          const grants = isInKindFund ? 0 : Number(f.grants_awarded || 0);
+          const grants = canReceiveGrants ? Number(f.grants_awarded || 0) : 0;
           const combined = raised + grants;
           const pct = f.goal_amount > 0 ? Math.min(100, Math.round((combined / f.goal_amount) * 100)) : 0;
 
@@ -128,11 +128,6 @@ export const FundsView: React.FC<{
                       ) : (
                         <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
                           <Unlock className="w-3 h-3" /> Unrestricted
-                        </span>
-                      )}
-                      {isInKindFund && (
-                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200">
-                          In-Kind Fund
                         </span>
                       )}
                       {!f.is_active && (
@@ -185,14 +180,14 @@ export const FundsView: React.FC<{
               </div>
 
               <div className="mt-5 pt-4 border-t border-slate-100 space-y-2.5">
-                <div className={`grid ${isInKindFund ? 'grid-cols-1' : 'grid-cols-2'} gap-2 text-xs`}>
+                <div className={`grid ${canReceiveGrants ? 'grid-cols-2' : 'grid-cols-1'} gap-2 text-xs`}>
                   <div className="bg-slate-50 rounded-lg p-2.5">
                     <span className="text-slate-500 block">Donor Gifts ({f.donation_count || 0})</span>
                     <span className="font-bold text-slate-900 text-sm">
                       {formatCurrency(raised, sym)}
                     </span>
                   </div>
-                  {!isInKindFund && (
+                  {canReceiveGrants && (
                     <div className="bg-indigo-50/50 rounded-lg p-2.5">
                       <span className="text-slate-500 block">Awarded Grants</span>
                       <span className="font-bold text-indigo-900 text-sm">
@@ -288,11 +283,11 @@ export const FundsView: React.FC<{
             <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
               <input
                 type="checkbox"
-                checked={Boolean(form.is_in_kind)}
-                onChange={(e) => setForm({ ...form, is_in_kind: e.target.checked })}
+                checked={form.can_receive_grants !== false}
+                onChange={(e) => setForm({ ...form, can_receive_grants: e.target.checked })}
                 className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
               />
-              In-Kind Fund?
+              Can this fund receive grants?
             </label>
             <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
               <input
