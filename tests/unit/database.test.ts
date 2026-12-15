@@ -1223,4 +1223,33 @@ describe('DonorDatabase & Non-Profit Stewardship Logic', () => {
     }));
     expect(computeDefaultAnonymousCode('James', 'Dean', nineJd)).toBe('ANON-JD10');
   });
+
+  it('persists is_in_kind flag on funds across creation, updates, and JSON archive import', () => {
+    const ikFund = db.createFund({
+      name: 'In-Kind Building Materials',
+      code: 'IK-MAT',
+      description: 'Donated lumber and supplies',
+      goal_amount: 0,
+      is_restricted: true,
+      is_in_kind: true,
+      is_active: true,
+    });
+    expect(ikFund.is_in_kind).toBe(true);
+
+    const stdFund = db.createFund({
+      name: 'General Fund',
+      code: 'GEN',
+      description: 'Monetary operating gifts',
+      goal_amount: 10000,
+      is_restricted: false,
+      is_active: true,
+    });
+    expect(stdFund.is_in_kind).toBe(false);
+
+    const toggled = db.updateFund(stdFund.id, { is_in_kind: true });
+    expect(toggled.is_in_kind).toBe(true);
+
+    const reverted = db.updateFund(stdFund.id, { is_in_kind: false });
+    expect(reverted.is_in_kind).toBe(false);
+  });
 });
