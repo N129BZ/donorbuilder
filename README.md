@@ -95,7 +95,7 @@ npm run serve
 
 ---
 
-## Docker Deployment (Ubuntu / Oracle Cloud)
+## Docker Deployment (Tested on Ubuntu Docker container / Oracle Cloud)
 
 DonorBuilder includes a multi-stage [Dockerfile](Dockerfile) (`linux/amd64` and `linux/arm64`) and [docker-compose.yml](docker-compose.yml) configured to run as a non-root `node` process with a built-in container healthcheck and persistent external SQLite/image storage.
 
