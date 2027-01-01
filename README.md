@@ -1,4 +1,4 @@
-# DonorBuilder — Non-Profit Donor, Donation & Grant Management System
+# DonorBuilder — Non-Profit Donors, Donations, and Grants Management System
 
 **DonorBuilder** is a full-stack web application for non-profit organizations to manage **donors**, **confidential anonymous donor codes**, **donations**, **community contacts**, **thank-you letters & IRS 501(c)(3) tax receipts**, **grantors**, **grant applications & disbursements received**, **financial & retention reports**, and **Avery mailing labels & #10 envelopes**.
 
